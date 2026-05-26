@@ -1,0 +1,2 @@
+// 占位文件：保证 //go:embed all:webdist 在无 web 产物时也能编译通过。
+// Makefile `make web` 会把 web/dist/* 同步到本目录；`make clean` 会清空。

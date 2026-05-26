@@ -1,0 +1,81 @@
+server:
+  http_addr: 0.0.0.0:8080      # 前端 + OpenAPI（同源同端口）
+  grpc_addr: 0.0.0.0:9090      # Agent + OpenAPI gRPC
+  # web_addr 为空 → 不再启用独立 :8081 静态服务，前端通过 :8080 NotFoundHandler 兜底。
+  # 如需前后端分端口部署（如本地开发想隔离），把下面一行打开即可，两栈可同时存在。
+  web_addr: ""
+  # web_dir 双源策略：
+  #   - 非空（如 \"../web/dist\"）→ 走磁盘 SPA 目录，热改前端无需重 build server（开发模式）
+  #   - 空 → 自动回退到 //go:embed 嵌入二进制的 SPA 产物（make build 生成），实现单文件部署
+  # 默认留空，使 `make build` 出的 secr/bin/secr-server 拷到任意机器即可独立运行。
+  web_dir: ""
+  i18n_default: zh-CN
+
+data:
+  database:
+    driver: sqlite              # sqlite | mysql
+    source: ./data/secr.db
+    # mysql 示例:
+    # driver: mysql
+    # source: "user:pass@tcp(127.0.0.1:3306)/secr?charset=utf8mb4&parseTime=True&loc=Local"
+
+auth:
+  # OpenAPI 兜底 Token（程序化对接用），可与控制台登录共存
+  tokens:
+    - token: "secr-openapi-token-001"   # 部署时请改成强随机 token（如 `openssl rand -hex 32`），并用文件权限保护本文件
+      scope: "openapi:rw"
+  # 是否强制控制台所有 /api/v1/* 都必须带 Authorization；
+  # 前端使用账号密码登录后会附带 session token，开启此项更安全。
+  require_for_console: true
+  # 控制台账号密码登录（前端登录页使用）
+  console:
+    username: "admin"
+    password: "admin123"          # 部署时请改成强密码，并用文件权限保护本文件
+    session_secret: ""            # 留空则复用 policy.agent.ws.ws_session_secret
+    session_ttl_seconds: 43200    # 12 小时
+
+policy:
+  # ===== 全局配置默认值（首次部署时 seed 到 DB 单例 global_configs.id=1）=====
+  # 关键不变量：仅在 DB 单例不存在时生效。一旦运维通过控制台修改过 GlobalConfig，
+  # 后续重启不会再以下面的值回写覆盖，避免线上配置被回滚。
+  # 若需强制以 yaml 为准，请先在控制台/SQL 删除 global_configs.id=1 行后再启动。
+  cluster:
+    node_disable_after_seconds: 60   # 节点失联多久后置离线
+    default_report_interval: 10
+    default_resource_threadhold_type: max # 资源调度阈值类型（max / min 互斥，同时设置非 0 视为冲突；范围 0-100）
+    default_max_resource_pct: 80         # CPU/Mem 任一超过 80% 的节点不参与调度（min=0 时启用）
+    default_min_resource_remain_pct: 0   # 0 表示走 max 模式；如改用"最低剩余"模式，请把 max 设为 0
+    default_heartbeat_priority_pct: 10   # 评分相差 ≤10% 时优先选心跳更近的节点（0-20，0=禁用）
+    # Callback 默认重试策略：CallbackConfig / CallbackHook 未显式配置时的兜底值。
+    # 仅在首次部署 seed 到 global_configs.id=1 时生效；之后控制台修改不会被回滚。
+    default_callback_max_retry_num: 2         # 最大重试次数，范围 [0,10]，0 走代码硬编码兜底
+    default_callback_retry_interval_ms: 5000  # 单次重试间隔毫秒，范围 [0,60000]，0 走代码硬编码兜底
+  agent:
+    default_log_dir: "/data/secr/logs/"  # agent 任务日志根目录（agent 端可被本地配置覆盖）
+    default_task_metadata_max_bytes: 2048  # 任务 metadata 字节上限（0=代码默认 2048，上限 65535）
+    # 单任务 metadata 文件路径模板（agent 在任务终态上报前读取该文件，浅合并到原 metadata 上）。
+    # 支持占位符 {namespace_id} / {task_id}；空值时 agent 走兜底常量同样路径。
+    default_task_metadata_path_template: "/data/secr/task/metadata/{namespace_id}/{task_id}/metadata.json"
+    default_env_check_cmds:              # agent 启动时探测可用解释器/工具
+      - "command -v python3"
+      - "command -v java"
+      - "command -v sh"
+      - "command -v bash"
+    ws:
+      default_max_ws_per_node: 32         # 单节点最大 WebSocket 会话数（agent.yaml ws.max_sessions 的下发值）
+      ws_port: 18081                      # agent WS 监听端口（0 沿用 agent 本地配置）
+      ws_session_secret: "secr-ws-shared-secret"  # WebSocket 共享密钥；部署时务必改成强随机串（如 `openssl rand -hex 32`），并与所有 agent.yaml 的 ws.token 保持一致；留空时控制台 session_secret 兜底也会用此值
+      ws_use_ssl: false                   # 是否启用 wss（生产开启前请配齐下面证书）
+      ws_cert_pem: ""                     # 启用 wss 时的证书（PEM）
+      ws_key_pem: ""                      # 启用 wss 时的私钥（PEM）
+    # 对象存储（M9：任务日志归档上传；默认禁用，按需启用后填充）
+    oss:
+      enabled: false
+      provider: "minio"                   # minio | s3 | cos
+      endpoint: "127.0.0.1:9000"          # provider=s3 时填 region 端点；cos 填 cos.<region>.myqcloud.com
+      region: "us-east-1"
+      bucket: "secr-task-logs"
+      access_key: ""                      # 部署时填入；空值视为未配置
+      secret_key: ""                      # 部署时填入；建议用文件权限 600 保护本文件
+      prefix: "task-logs/"                # 对象 key 前缀，结尾带 /
+      use_ssl: false                      # 本机 minio 一般 false；公有云 s3/cos 必须 true

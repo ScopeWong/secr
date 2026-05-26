@@ -1,0 +1,108 @@
+// Copyright (c) Secr.
+//
+// namespace.proto — 命名空间（NamespaceList / NamespaceDetail 页面）模块。
+//
+// 对应前端 web/src/api/namespace.ts、web/src/pages/NamespaceList.tsx、NamespaceDetail.tsx。
+//
+// 之前没有 OpenAPI proto，前端调用全部跌入 SPA fallback。本次改造首次纳入 proto 契约。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+import "api/openapi/v1/node.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+message Namespace {
+  int64  id          = 1;
+  string name        = 2;
+  string description = 3;
+  string created_by  = 4;
+  string created_at  = 5;
+  string updated_at  = 6;
+}
+
+// NamespaceDetail 详情：基础字段平铺 + 关联节点列表。
+//
+// wire 等价 biz.NamespaceDetail（嵌入 *data.Namespace + Nodes 数组）。
+message NamespaceDetail {
+  int64  id          = 1;
+  string name        = 2;
+  string description = 3;
+  string created_by  = 4;
+  string created_at  = 5;
+  string updated_at  = 6;
+  repeated Node nodes = 7;
+}
+
+message ListNamespacesReq {
+  string  keyword = 1;
+  PageReq page    = 2;
+}
+
+message ListNamespacesResp {
+  repeated Namespace list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+message CreateNamespaceReq {
+  string name        = 1;
+  string description = 2;
+}
+
+// UpdateNamespaceReq 仅允许修改描述，name 在创建时唯一固化。
+message UpdateNamespaceReq {
+  int64  id          = 1; // path
+  string description = 2;
+}
+
+// BindNodesReq 绑定/重绑命名空间的节点集合。
+// 语义为"全量替换"：传入的 node_ids 即为最终绑定列表。
+message BindNodesReq {
+  int64 id = 1; // path：namespace id
+  repeated int64 node_ids = 2;
+}
+
+service NamespaceService {
+  rpc List(ListNamespacesReq) returns (ListNamespacesResp) {
+    option (google.api.http) = {
+      get: "/api/v1/namespaces"
+    };
+  }
+  rpc Get(GetByIDReq) returns (NamespaceDetail) {
+    option (google.api.http) = {
+      get: "/api/v1/namespaces/{id}"
+    };
+  }
+  rpc Create(CreateNamespaceReq) returns (Namespace) {
+    option (google.api.http) = {
+      post: "/api/v1/namespaces"
+      body: "*"
+    };
+  }
+  rpc Update(UpdateNamespaceReq) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/namespaces/{id}"
+      body: "*"
+    };
+  }
+  rpc Delete(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/namespaces/{id}"
+    };
+  }
+  // BindNodes 走 PUT 全量覆盖，与前端 namespaceApi.bindNodes 对齐。
+  rpc BindNodes(BindNodesReq) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/namespaces/{id}/nodes"
+      body: "*"
+    };
+  }
+}

@@ -1,0 +1,35 @@
+# ============================================================================
+# Agent 本地测试配置：fake 节点 #2
+# fake_ip / fake_hostname 用于让 server 把本进程当成"另一台机器"，方便单机模拟集群。
+# ============================================================================
+
+server:
+  grpc: 127.0.0.1:9090
+
+agent:
+  state_file: "./agent-state-2.json"
+  fake_ip: "10.99.0.2"
+  fake_hostname: "fake-node-2"
+  report_interval: 10
+  register_retry_interval: 5
+  labels:
+    region: "local"
+    role: "test"
+    node: "fake-2"
+
+ws:
+  enabled: true
+  listen: "0.0.0.0:18082"
+  token: "secr-ws-shared-secret"
+  max_sessions: 5
+
+oss:
+  enabled: false
+  provider: ""
+  endpoint: ""
+  region: ""
+  bucket: ""
+  access_key: ""
+  secret_key: ""
+  prefix: ""
+  use_ssl: true

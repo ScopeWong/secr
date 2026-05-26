@@ -1,0 +1,52 @@
+// Copyright (c) Secr.
+//
+// audit.proto — 审计日志（AuditPage 页面）模块。
+//
+// 对应前端 web/src/api/audit.ts、web/src/pages/AuditPage.tsx。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+message AuditRecord {
+  int64  id          = 1;
+  string operator    = 2;
+  string action      = 3;
+  string target_type = 4;
+  string target_id   = 5;
+  string detail      = 6; // JSON 字符串
+  string created_at  = 7;
+}
+
+message ListAuditReq {
+  string  operator    = 1;
+  string  action      = 2;
+  string  target_type = 3;
+  string  target_id   = 4;
+  string  start_at    = 5; // RFC3339
+  string  end_at      = 6;
+  PageReq page        = 7;
+}
+
+message ListAuditResp {
+  repeated AuditRecord list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+// AuditService — 审计日志查询。
+service AuditService {
+  rpc List(ListAuditReq) returns (ListAuditResp) {
+    option (google.api.http) = {
+      get: "/api/v1/audits"
+    };
+  }
+}

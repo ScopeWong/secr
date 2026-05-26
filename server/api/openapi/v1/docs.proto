@@ -1,0 +1,43 @@
+// Copyright (c) Secr.
+//
+// docs.proto — Proto 清单（ApiDocsPage 页面）模块。
+//
+// 对应前端 web/src/api/docs.ts、web/src/pages/ApiDocsPage.tsx。
+//
+// 仅声明 JSON 清单接口；二进制 zip 下载 (`GET /api/v1/docs/proto.zip`) 是
+// `application/zip` 字节流，不走 proto，由 server stdlib handler 提供。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// ProtoFile 服务器侧 proto 文件清单条目。
+message ProtoFile {
+  // 相对路径（相对 root），形如 "openapi/v1/node.proto"
+  string path = 1;
+  int64  size = 2;
+}
+
+message ListProtoFilesResp {
+  repeated ProtoFile list = 1;
+  int32  total      = 2;
+  string root       = 3;
+  bool   available  = 4;
+  // 与 /api/v1/docs/proto.zip 对齐的下载链接。
+  string download_url = 5;
+}
+
+service DocsService {
+  rpc ListProtoFiles(Empty) returns (ListProtoFilesResp) {
+    option (google.api.http) = {
+      get: "/api/v1/docs/proto"
+    };
+  }
+}

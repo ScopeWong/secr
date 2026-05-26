@@ -1,0 +1,240 @@
+// Copyright (c) Secr.
+//
+// callback.proto —— 任务回调方式管理模块（M11）。
+//
+// 设计：
+//   - "回调方式"（CallbackHook）是平台级的可复用资源：用户预先在"回调方式"页
+//     建好若干 hook（MySQL / HTTP），任务创建时通过下拉选择或临时新建关联即可。
+//   - 任务 ↔ 回调方式是一对多关系（一个任务可触发多条回调），通过中间表
+//     task_callback_bindings 维护。
+//   - 创建/更新 hook 时，server 把 config 字段（按 type 取出 mysql 或 http 子结构）
+//     **pretty JSON 序列化**后存入 callback_hook.config，并同步计算 SHA-256
+//     **hash** 写入。若提交配置已有同 hash 记录，直接返回该 id（去重）。
+//   - 任务创建时引用 CallbackConfig：
+//       1) 若 id 非空 → 仅引用既有 hook（不重新写库）；
+//       2) 若 id 为空 → 走"按 hash 去重创建/复用"逻辑，name 必填，作为新 hook 名称；
+//          已存在同 hash → 返回该 hook 的 id，仍用其原 name；
+//          不存在        → 写入新 hook（pretty json + hash）。
+//
+// 与 alert.proto::CallbackLog 共享前端"回调日志"展示；本 proto 仅负责 hook 配置 CRUD。
+//
+// 对应前端：web/src/pages/CallbackHookList.tsx、web/src/api/callback.ts。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// CallbackMySQL —— MySQL 回调配置子结构（type == "mysql" 时使用）。
+//
+// SQL 模板支持引用 biz.CallbackPayload 字段：
+//   - ${task_id}                         顶层字段
+//   - ${metadata.run_id}                 嵌套 metadata 字段
+//   - ${metadata.res.status.code}        多层嵌套
+//   - ${*}                               整个 payload 序列化为 JSON 字符串（单个 ? 参数）
+//
+// 落库执行时所有 ${...} 都会转为参数化 "?" + args，**永远不会**字符串拼接进 SQL
+// （security_rules Rule 1: SQL Injection Prevention）。
+message CallbackMySQL {
+  string host         = 1;
+  int32  port         = 2;
+  string username     = 3;
+  string password     = 4;
+  string database     = 5;
+  string sql_template = 6;
+}
+
+// CallbackHttpPost —— HTTP POST 回调配置子结构（type == "http" 时使用）。
+//
+// callback_url 支持 $name / ${name} 模板渲染（从任务 metadata 顶层字段取值）。
+message CallbackHttpPost {
+  string callback_url   = 11;
+  string callback_auth  = 12; // ""(none) | bearer | basic
+  string callback_cred  = 13; // bearer: token; basic: "user:pass"
+}
+
+// CallbackConfig —— 任务创建时引用的"一条回调配置"。
+//
+// 两种使用方式：
+//   1) 引用既有 hook：仅填 id（其它字段忽略，使用 hook 当前最新配置）；
+//   2) 临时新建：id 为空，必填 callback_type + name + 对应 oneof config。
+//      server 端按 hash 去重，已存在则复用既有 hook id，否则写入新 hook。
+//
+// max_retry_num / retry_interval_millisecond 是"每次回调任务的执行策略"，
+// 与 hook 的复用语义无关（不参与 hash 计算）；为 0 时按以下顺序回退：
+//   CallbackHook.max_retry_num（hook 默认） →
+//   GlobalConfig.default_callback_max_retry_num（全局默认 = 2） →
+//   硬编码兜底（2 次 / 5000ms）。
+message CallbackConfig {
+  int32  max_retry_num               = 1;
+  int32  retry_interval_millisecond  = 2;
+  // callback_type: "mysql" | "http"
+  string callback_type               = 3;
+  // 既有 hook id（数据库主键，字符串化以兼容前端 select 控件）
+  string id                          = 4;
+  // 新建时的 hook 名称
+  string name                        = 5;
+  oneof config {
+    CallbackMySQL    mysql = 6;
+    CallbackHttpPost http  = 7;
+  }
+}
+
+// CallbackHook —— 列表 / 详情对外结构（与 data.CallbackHook 严格对齐）。
+//
+// config 字段在前端按 type 反序列化为 CallbackMySQL / CallbackHttpPost；
+// hash 为 SHA-256 hex（前端可作 read-only 展示，用于排错"为何复用了既有 hook"）。
+//
+// max_retry_num / retry_interval_millisecond 是 hook 自带的"默认重试策略"，
+// **不参与 hash 计算**（保证同 mysql/http 子配置仍能正确去重复用）。
+// 实际生效优先级：CallbackConfig.max_retry_num（任务级覆盖）
+//   > CallbackHook.max_retry_num（hook 默认）
+//   > GlobalConfig.default_callback_max_retry_num（全局默认 = 2）
+//   > 硬编码兜底（2 次 / 5000ms）。
+message CallbackHook {
+  int64  id          = 1;
+  string name        = 2;
+  string type        = 3;  // mysql | http
+  string config_json = 4;  // pretty JSON（落库原文）
+  string hash        = 5;  // SHA-256 hex
+  string created_at  = 6;
+  string updated_at  = 7;
+  int32  max_retry_num               = 8;
+  int32  retry_interval_millisecond  = 9;
+  // 按 type 反序列化的结构化 config（与 config_json 等价；前端展示用）
+  oneof config {
+    CallbackMySQL    mysql = 10;
+    CallbackHttpPost http  = 11;
+  }
+}
+
+message ListCallbackHooksReq {
+  string  type    = 1; // 可选过滤："mysql" / "http" / ""
+  string  keyword = 2; // 可选：按 name 模糊匹配
+  PageReq page    = 3;
+}
+
+message CallbackHookList {
+  repeated CallbackHook list = 1;
+  int64 total = 2;
+}
+
+// CreateCallbackHookReq —— 创建回调方式。
+//
+// 流程：
+//   1) name 必填且唯一（若同 hash 已存在则忽略入参 name，复用既有 name）；
+//   2) type 必填（"mysql" | "http"）；
+//   3) 按 type 提供对应 oneof config；
+//   4) server 计算 pretty JSON + hash，hash 已存在则直接返回既有记录的 id；
+//      命中复用时，max_retry_num / retry_interval_millisecond 也保留既有值（不覆盖）。
+message CreateCallbackHookReq {
+  string name = 1;
+  string type = 2;
+  int32  max_retry_num               = 5;
+  int32  retry_interval_millisecond  = 6;
+  oneof config {
+    CallbackMySQL    mysql = 3;
+    CallbackHttpPost http  = 4;
+  }
+}
+
+// UpdateCallbackHookReq —— 更新回调方式（全量替换 config）。
+//
+// 若新配置序列化后 hash 与既有其它 hook 重合，依然允许更新（不强制去重，
+// 因为更新语义是"用户主动改"，hash 命中只在 Create 流程触发复用）。
+message UpdateCallbackHookReq {
+  int64  id   = 1;
+  string name = 2;
+  string type = 3;
+  int32  max_retry_num               = 6;
+  int32  retry_interval_millisecond  = 7;
+  oneof config {
+    CallbackMySQL    mysql = 4;
+    CallbackHttpPost http  = 5;
+  }
+}
+
+// TestCallbackHookReq —— 测试连接（按 type 分发）。
+//
+// 通常前端在新建 / 编辑表单内点击"测试"按钮触发：
+//   - mysql: 仅 ping（不执行 sql_template）；
+//   - http : 发一次轻量请求（HEAD 或 OPTIONS）尝试探活，2xx / 3xx 视为可达。
+message TestCallbackHookReq {
+  string type = 1;
+  oneof config {
+    CallbackMySQL    mysql = 2;
+    CallbackHttpPost http  = 3;
+  }
+}
+
+// PreviewMySQLSQLReq —— 在 SQL 编辑过程中预览替换效果。
+//
+// payload 可选；缺省时 server 使用内置 sample（与前端"回调 Payload 示例"一致）。
+// metadata 仅在 payload 为空时生效，作为合并到 sample 的覆盖。
+message PreviewMySQLSQLReq {
+  string sql_template = 1;
+  // payload 为 JSON 字符串（前端 stringify 后传入），便于嵌套类型透传。
+  string payload_json  = 2;
+  string metadata_json = 3;
+}
+
+message PreviewMySQLSQLResp {
+  // 实际下发到 driver 的 SQL（所有 ${...} 已替换为 "?"）
+  string sql_with_placeholders = 1;
+  // 与 ? 顺序对应的参数列表（JSON 字符串）；前端按需 parse 展示
+  string args_json             = 2;
+  // 人眼可读的"模拟"渲染（字符串带引号），仅作 UI 展示
+  string preview               = 3;
+  // 未命中的占位路径（${path} 保留为字面量）
+  repeated string missing      = 4;
+}
+
+// CallbackHookService —— 回调方式 CRUD + 测试 + SQL 预览。
+service CallbackHookService {
+  rpc List(ListCallbackHooksReq) returns (CallbackHookList) {
+    option (google.api.http) = {
+      get: "/api/v1/callbacks/hooks"
+    };
+  }
+  rpc Get(GetByIDReq) returns (CallbackHook) {
+    option (google.api.http) = {
+      get: "/api/v1/callbacks/hooks/{id}"
+    };
+  }
+  rpc Create(CreateCallbackHookReq) returns (CallbackHook) {
+    option (google.api.http) = {
+      post: "/api/v1/callbacks/hooks"
+      body: "*"
+    };
+  }
+  rpc Update(UpdateCallbackHookReq) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/callbacks/hooks/{id}"
+      body: "*"
+    };
+  }
+  // Delete 会同步级联清理 task_callback_bindings 中所有引用该 hook 的记录。
+  rpc Delete(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/callbacks/hooks/{id}"
+    };
+  }
+  rpc Test(TestCallbackHookReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/callbacks/hooks/test"
+      body: "*"
+    };
+  }
+  rpc PreviewMySQLSQL(PreviewMySQLSQLReq) returns (PreviewMySQLSQLResp) {
+    option (google.api.http) = {
+      post: "/api/v1/callbacks/hooks/preview-mysql-sql"
+      body: "*"
+    };
+  }
+}

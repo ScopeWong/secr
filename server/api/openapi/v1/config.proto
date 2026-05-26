@@ -1,0 +1,85 @@
+// Copyright (c) Secr.
+//
+// config.proto — 全局配置（ConfigPage 页面）模块。
+//
+// 对应前端 web/src/api/config.ts、web/src/pages/ConfigPage.tsx。
+//
+// 字段集合与 service.GlobalConfigDTO 一一对应；读写共用 GlobalConfig 消息体，
+// Update 走 PUT 全量替换语义（前端表单本身就是全量提交）。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// GlobalConfig 全局配置 DTO（对应 service.GlobalConfigDTO）。
+message GlobalConfig {
+  // ===== 心跳 / 节点策略 =====
+  int32  report_interval             = 1;
+  int32  node_disable_after_seconds  = 2;
+  string resource_threshold_type     = 3; // max | min
+  int32  max_resource_pct            = 4;
+  int32  min_resource_remain_pct     = 5;
+  int32  heartbeat_priority_pct      = 6;
+  int32  max_ws_per_node             = 7;
+  string log_dir                     = 8;
+  repeated string env_check_cmds     = 9;
+  int32  task_metadata_max_bytes     = 10;
+
+  // ===== OSS =====
+  bool   oss_enabled    = 11;
+  string oss_provider   = 12;
+  string oss_endpoint   = 13;
+  string oss_region     = 14;
+  string oss_bucket     = 15;
+  string oss_access_key = 16;
+  string oss_secret_key = 17;
+  string oss_prefix     = 18;
+  bool   oss_use_ssl    = 19;
+
+  // ===== Agent WebSocket =====
+  int32  agent_ws_port           = 20;
+  string agent_ws_session_secret = 21;
+  bool   agent_ws_use_ssl        = 22;
+  string agent_ws_cert_pem       = 23;
+  string agent_ws_key_pem        = 24;
+
+  // 单任务 metadata 文件路径模板（agent 在任务终态上报前读取该文件并浅合并到原 metadata）。
+  // 支持占位符 {namespace_id} / {task_id}。空值表示由 agent 端走兜底常量
+  // /data/secr/task/metadata/{namespace_id}/{task_id}/metadata.json。
+  string task_metadata_path_template = 25;
+
+  // ===== Callback 默认重试策略 =====
+  // 当 CallbackConfig / CallbackHook 上未显式配置时使用；
+  // 默认值：2 次 / 5000ms（由 biz.GlobalConfigSnapshot.Get() 合并兜底）。
+  int32  default_callback_max_retry_num     = 26;
+  int32  default_callback_retry_interval_ms = 27;
+
+  // ===== 全局开关（M8.4） =====
+  // 审计日志开关：关闭后 Recorder.Record 直接 noop，
+  // 既有 audit_logs 表数据不会被清理，仅停止新增。
+  bool audit_enabled = 28;
+  // 告警通知开关：关闭后 AlertUsecase.Trigger 直接 noop，
+  // 既有 alert_events 表数据不会被清理，仅停止新增与外发。
+  bool alert_enabled = 29;
+}
+
+service ConfigService {
+  rpc Get(Empty) returns (GlobalConfig) {
+    option (google.api.http) = {
+      get: "/api/v1/config"
+    };
+  }
+  rpc Update(GlobalConfig) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/config"
+      body: "*"
+    };
+  }
+}

@@ -1,0 +1,46 @@
+// Copyright (c) Secr.
+//
+// auth.proto — 控制台账号密码登录（LoginPage 页面）模块。
+//
+// 对应前端 web/src/api/auth.ts、web/src/pages/LoginPage.tsx。
+//
+// 此前是 stdlib http handler（auth_console.go 中 RegisterConsoleAuthHandlers），
+// 改造后通过 proto 收编，service 层依旧复用 signSessionToken / VerifySessionToken 工具。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+message LoginReq {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginResp {
+  string token      = 1;
+  string username   = 2;
+  int64  expires_at = 3;
+}
+
+service AuthService {
+  rpc Login(LoginReq) returns (LoginResp) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/login"
+      body: "*"
+    };
+  }
+  // Logout 是后端无状态接口，仅做审计 + 占位；返回 {ok:true}。
+  rpc Logout(Empty) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/logout"
+      body: "*"
+    };
+  }
+}

@@ -1,0 +1,41 @@
+server:
+  grpc: 127.0.0.1:9090
+
+agent:
+  # 状态文件（保存 node_id）
+  state_file: "./agent-state.json"
+  # 模拟 IP（本地多节点测试）：留空则自动探测真实 IP
+  fake_ip: ""
+  # 模拟 hostname：留空则使用 os.Hostname()
+  fake_hostname: ""
+  # 默认上报间隔（秒），server 可在心跳响应里覆盖
+  report_interval: 10
+  # 注册重试间隔（秒）
+  register_retry_interval: 5
+  labels:
+    region: "local"
+    role: "test"
+
+ws:
+  # 是否启用 WebSocket 服务
+  enabled: true
+  # WebSocket 监听地址
+  listen: "0.0.0.0:18081"
+  # 与 Server 共享的认证 Token；部署时务必改成强随机串（与 server.yaml policy.agent.ws.ws_session_secret 保持一致），并用文件权限保护本文件
+  token: "secr-ws-shared-secret"
+  # 单 Agent 最大并发 WebSocket 会话数
+  max_sessions: 5
+
+# 对象存储（OSS）连接配置 —— 仅作为冷启动兜底；
+# 运行期由 server 心跳响应下发的 agent_config.oss_* 覆盖，
+# WS 指令 log_upload 始终读取最新下发值。
+oss:
+  enabled: false
+  provider: ""        # minio / s3 / cos / oss-aliyun ... 仅做标记
+  endpoint: ""        # 例如 "minio.local:9000" 或 "s3.amazonaws.com"
+  region: ""
+  bucket: ""
+  access_key: ""
+  secret_key: ""
+  prefix: ""          # 上传到 bucket 内的 key 前缀
+  use_ssl: true

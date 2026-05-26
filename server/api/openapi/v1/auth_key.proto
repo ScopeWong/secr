@@ -1,0 +1,77 @@
+// Copyright (c) Secr.
+//
+// auth_key.proto — Auth Key 管理（AuthKeyPage 页面）模块。
+//
+// 对应前端 web/src/api/auth_key.ts、web/src/pages/AuthKeyPage.tsx。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// AuthKey — Auth Key 管理。
+//
+// 用于登录与第三方服务（不含 Agent gRPC 通道）的请求认证；前端在 Header 上携带
+//   Authorization: Bearer <key>
+// 进行调用。
+message AuthKey {
+  int64  id           = 1;
+  string name         = 2;
+  // active / disabled
+  string status       = 3;
+  // login / api / both
+  string scope        = 4;
+  // 仅创建时返回明文，列表 / 详情仅返回前缀
+  string key          = 5;
+  string key_prefix   = 6;
+  string created_at   = 7;
+  string last_used_at = 8;
+}
+
+message CreateAuthKeyReq {
+  string name  = 1;
+  string scope = 2;
+}
+
+message ListAuthKeysResp {
+  repeated AuthKey list = 1;
+  int64 total = 2;
+}
+
+service AuthKeyService {
+  rpc List(Empty) returns (ListAuthKeysResp) {
+    option (google.api.http) = {
+      get: "/api/v1/auth_keys"
+    };
+  }
+  // 仅这一次返回 key 明文
+  rpc Create(CreateAuthKeyReq) returns (AuthKey) {
+    option (google.api.http) = {
+      post: "/api/v1/auth_keys"
+      body: "*"
+    };
+  }
+  rpc Enable(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/auth_keys/{id}/enable"
+      body: "*"
+    };
+  }
+  rpc Disable(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/auth_keys/{id}/disable"
+      body: "*"
+    };
+  }
+  rpc Delete(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/auth_keys/{id}"
+    };
+  }
+}

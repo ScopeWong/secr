@@ -1,0 +1,38 @@
+# ============================================================================
+# Agent 本地测试配置：真实节点
+# 与 dev/configs/agent-2.yaml / agent-3.yaml 共同组成 1 真实 + 2 fake 三节点测试集群。
+# cwd 由 make test 切到 secr/dev/，下面的 ./xxx 相对路径都以 dev/ 为根。
+# ============================================================================
+
+server:
+  grpc: 127.0.0.1:9090
+
+agent:
+  # 状态文件（保存 node_id）—— 与 fake 节点隔离
+  state_file: "./agent-state-real.json"
+  # 真实节点：fake_ip / fake_hostname 留空，自动探测本机 IP + os.Hostname()
+  fake_ip: ""
+  fake_hostname: ""
+  report_interval: 10
+  register_retry_interval: 5
+  labels:
+    region: "local"
+    role: "test"
+    node: "real"
+
+ws:
+  enabled: true
+  listen: "0.0.0.0:18081"
+  token: "secr-ws-shared-secret"
+  max_sessions: 5
+
+oss:
+  enabled: false
+  provider: ""
+  endpoint: ""
+  region: ""
+  bucket: ""
+  access_key: ""
+  secret_key: ""
+  prefix: ""
+  use_ssl: true

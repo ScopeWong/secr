@@ -1,0 +1,22 @@
+# 构建产物
+/bin/
+/web/dist/
+/web/node_modules/
+
+# server //go:embed 同步源：保留目录结构与 .gitkeep，忽略真实产物
+/server/cmd/server/webdist/*
+!/server/cmd/server/webdist/.gitkeep
+
+# 运行时
+/.runlogs/
+# `make test` 运行期沙盒：仅 dev/configs/ 入仓，其它由 dev/.gitignore 细粒度托管
+
+# IDE / 系统
+.DS_Store
+.idea/
+.vscode/
+/server/data/
+/scripts/test_env/
+/server/api/gen/
+/dev/
+/logs/

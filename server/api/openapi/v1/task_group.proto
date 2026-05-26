@@ -1,0 +1,190 @@
+// Copyright (c) Secr.
+//
+// task_group.proto — 任务组（TaskGroupList / TaskGroupDetail 页面）模块。
+//
+// 对应前端 web/src/api/task_group.ts、web/src/pages/TaskGroupList.tsx、TaskGroupDetail.tsx。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+import "api/openapi/v1/task.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// TaskGroup data.TaskGroup wire 镜像。
+message TaskGroup {
+  int64  id           = 1;
+  string group_id     = 2;
+  string name         = 3;
+  string description  = 4;
+  int64  namespace_id = 5;
+  // draft | submitted | succeeded | failed | partial_succeeded
+  string state        = 6;
+  string operator     = 7;
+  int32  cpu_limit    = 8;
+  int32  mem_limit_mb = 9;
+  string submitted_at = 10;
+  string finished_at  = 11;
+  string created_at   = 12;
+  string updated_at   = 13;
+}
+
+// TaskGroupDetail Get 返回值：在 TaskGroup 基础上挂上子任务清单。
+// 注意：旧 fallback 的 wire 是把 TaskGroup 字段平铺 + tasks 数组（嵌入 *data.TaskGroup）；
+// 改为嵌套 group 字段会破坏 wire！为了 wire 等价，必须保持平铺。
+// 解决方案：定义新 message 平铺所有 TaskGroup 字段，再加 tasks。
+message TaskGroupDetail {
+  int64  id           = 1;
+  string group_id     = 2;
+  string name         = 3;
+  string description  = 4;
+  int64  namespace_id = 5;
+  string state        = 6;
+  string operator     = 7;
+  int32  cpu_limit    = 8;
+  int32  mem_limit_mb = 9;
+  string submitted_at = 10;
+  string finished_at  = 11;
+  string created_at   = 12;
+  string updated_at   = 13;
+  repeated Task tasks = 14;
+}
+
+message ListTaskGroupsReq {
+  string state        = 1;
+  string keyword      = 2;
+  optional int64 namespace_id = 3;
+  PageReq page        = 4;
+}
+
+message ListTaskGroupsResp {
+  repeated TaskGroup list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+message CreateTaskGroupReq {
+  string name         = 1;
+  string description  = 2;
+  int64  namespace_id = 3;
+  int32  cpu_limit    = 4;
+  int32  mem_limit_mb = 5;
+}
+
+// UpdateTaskGroupReq Update 入参。
+// 旧 service 的 namespace_id/cpu_limit/mem_limit_mb 是 *int64/*int32（区分"未传 vs 传 0"），
+// 这里用 optional 模拟同样语义。
+message UpdateTaskGroupReq {
+  int64  id           = 1; // 来自 path
+  string name         = 2;
+  string description  = 3;
+  optional int64 namespace_id = 4;
+  optional int32 cpu_limit    = 5;
+  optional int32 mem_limit_mb = 6;
+}
+
+// AddTaskInGroupReq POST /api/v1/task_groups/{id}/tasks 入参。
+// service 内部 group_id 来自 path、operator 来自 X-Operator；这里 path id 走 google.api.http
+// 的 path 绑定。
+message AddTaskInGroupReq {
+  int64  id            = 1; // path
+  string name          = 2;
+  string cmd           = 3;
+  int32  cpu_limit     = 4;
+  int32  mem_limit_mb  = 5;
+  int32  timeout_sec   = 6;
+  string target_mode   = 7;
+  string target_node_id= 8;
+  string callback_url  = 9;
+  string callback_auth = 10;
+  string callback_cred = 11;
+}
+
+message AttachTaskGroupReq {
+  int64 id            = 1; // path
+  repeated int64 task_ids = 2;
+}
+
+message AttachTaskGroupResp {
+  int64 attached = 1;
+}
+
+message DetachTaskGroupReq {
+  int64 id      = 1; // path
+  int64 task_id = 2; // path
+}
+
+// SubmitFailure SubmitResult 的失败子任务记录。
+message SubmitFailure {
+  int64  task_id = 1;
+  string reason  = 2;
+}
+
+// SubmitTaskGroupResp Submit 返回。
+message SubmitTaskGroupResp {
+  TaskGroup group           = 1;
+  repeated int64 submitted  = 2;
+  repeated SubmitFailure failed = 3;
+}
+
+service TaskGroupService {
+  rpc List(ListTaskGroupsReq) returns (ListTaskGroupsResp) {
+    option (google.api.http) = {
+      get: "/api/v1/task_groups"
+    };
+  }
+  rpc Create(CreateTaskGroupReq) returns (TaskGroup) {
+    option (google.api.http) = {
+      post: "/api/v1/task_groups"
+      body: "*"
+    };
+  }
+  rpc Get(GetByIDReq) returns (TaskGroupDetail) {
+    option (google.api.http) = {
+      get: "/api/v1/task_groups/{id}"
+    };
+  }
+  rpc Update(UpdateTaskGroupReq) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/task_groups/{id}"
+      body: "*"
+    };
+  }
+  rpc Delete(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/task_groups/{id}"
+    };
+  }
+  rpc AddTask(AddTaskInGroupReq) returns (Task) {
+    option (google.api.http) = {
+      post: "/api/v1/task_groups/{id}/tasks"
+      body: "*"
+    };
+  }
+  rpc Attach(AttachTaskGroupReq) returns (AttachTaskGroupResp) {
+    option (google.api.http) = {
+      post: "/api/v1/task_groups/{id}/attach"
+      body: "*"
+    };
+  }
+  // detach 双 path 参数：旧 fallback 是 POST 或 DELETE 都接受；proto 仅声明 POST，
+  // DELETE 仍由 fallback 兜底（如有）。
+  rpc Detach(DetachTaskGroupReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/task_groups/{id}/detach/{task_id}"
+      body: "*"
+    };
+  }
+  rpc Submit(GetByIDReq) returns (SubmitTaskGroupResp) {
+    option (google.api.http) = {
+      post: "/api/v1/task_groups/{id}/submit"
+      body: "*"
+    };
+  }
+}

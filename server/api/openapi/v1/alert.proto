@@ -1,0 +1,172 @@
+// Copyright (c) Secr.
+//
+// alert.proto — 告警渠道与事件 + 任务回调日志（AlertPage / TaskDetail callbacks 模块）。
+//
+// 对应前端 web/src/api/alert.ts、web/src/api/callback.ts、web/src/pages/AlertPage.tsx，
+// 以及 TaskDetail 中的"回调日志"卡片。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// =============== Channel / Event ===============
+
+// Smtp —— SMTP 渠道配置（type == "smtp" 时使用）。
+message Smtp {
+  // ============== SMTP 字段（type == "smtp" 时使用） ==============
+  string host     = 10;
+  int32  port     = 11;
+  string username = 12;
+  string password = 13;
+  string from     = 14;
+  repeated string to = 15;
+  bool   use_tls  = 16;
+  bool   use_ssl  = 17;
+}
+
+// Wecombot —— 企业微信群机器人配置（type == "wecom" 时使用）。
+//
+// 注意：proto 字段名是 hook_url；存储/biz 层 JSON 仍使用 webhook_url，
+// 适配器在 proto ↔ data 间做翻译。
+message Wecombot {
+  // ============== 企业微信字段（type == "wecom" 时使用） ==============
+  string hook_url = 30;
+}
+
+// AlertConfig —— 渠道配置 oneof 容器，由 type 决定具体哪种生效。
+//
+// JSON 序列化形如：
+//   SMTP : {"smtp":{"host":"...","port":465,...}}
+//   WeCom: {"wecombot":{"hook_url":"https://..."}}
+message AlertConfig {
+  oneof config {
+    Smtp     smtp     = 1;
+    Wecombot wecombot = 2;
+  }
+}
+
+// AlertChannel 与前端 web/src/api/types.ts AlertChannel 对齐。
+// type：smtp | wecom；config 由 oneof 区分。
+message AlertChannel {
+  int64  id         = 1;
+  string name       = 2;
+  string type       = 3;  // smtp | wecom
+  bool   enabled    = 4;
+  string created_at = 6;
+  string updated_at = 7;
+  AlertConfig config = 8;
+}
+
+// AlertEvent 与前端 AlertEvent 对齐：sent/failed/suppressed 三态。
+message AlertEvent {
+  int64  id          = 1;
+  string event_type  = 2;
+  string target_id   = 3;
+  string severity    = 4;
+  string title       = 5;
+  string message     = 6;
+  string channel_ids = 7;
+  string status      = 8;
+  string created_at  = 9;
+}
+
+message AlertChannelList {
+  repeated AlertChannel list = 1;
+  int64 total = 2;
+}
+
+message ListAlertEventsReq {
+  string event_type = 1;
+  string target_id  = 2;
+  PageReq page      = 3;
+}
+
+message AlertEventList {
+  repeated AlertEvent list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+// =============== Callback Log ===============
+
+// CallbackLog 任务回调执行记录，用于 TaskDetail 页"回调日志"列表。
+//
+// 字段与 data.CallbackLog 严格对齐（snake_case），属性含义：
+//   - status: pending | succeeded | failed
+//   - http_status: 实际收到的 HTTP 状态码（0 表示未发出请求）
+//   - attempts: 重试次数
+message CallbackLog {
+  int64  id          = 1;
+  string task_id     = 2;
+  string url         = 3;
+  string status      = 4;
+  int32  attempts    = 5;
+  int32  http_status = 6;
+  string resp_body   = 7;
+  string error       = 8;
+  string created_at  = 9;
+}
+
+// ListCallbacksByTaskReq 入参：以任务数字主键定位归属任务。
+message ListCallbacksByTaskReq {
+  int64 id = 1;
+}
+
+message ListCallbacksResp {
+  repeated CallbackLog list = 1;
+  int64 total = 2;
+}
+
+// =============== Service ===============
+
+// AlertService — 告警渠道、事件、回调日志（与"告警"语义一脉相承）。
+service AlertService {
+  rpc ListChannels(Empty) returns (AlertChannelList) {
+    option (google.api.http) = {
+      get: "/api/v1/alerts/channels"
+    };
+  }
+  rpc CreateChannel(AlertChannel) returns (AlertChannel) {
+    option (google.api.http) = {
+      post: "/api/v1/alerts/channels"
+      body: "*"
+    };
+  }
+  rpc UpdateChannel(AlertChannel) returns (OK) {
+    option (google.api.http) = {
+      put: "/api/v1/alerts/channels/{id}"
+      body: "*"
+    };
+  }
+  rpc DeleteChannel(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/alerts/channels/{id}"
+    };
+  }
+  rpc TestChannel(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/alerts/channels/{id}/test"
+      body: "*"
+    };
+  }
+  rpc ListEvents(ListAlertEventsReq) returns (AlertEventList) {
+    option (google.api.http) = {
+      get: "/api/v1/alerts/events"
+    };
+  }
+  // ListCallbacksByTask 按任务数字主键查询回调执行历史。
+  // 路径仍保留旧契约 /api/v1/tasks/{id}/callbacks。
+  rpc ListCallbacksByTask(ListCallbacksByTaskReq) returns (ListCallbacksResp) {
+    option (google.api.http) = {
+      get: "/api/v1/tasks/{id}/callbacks"
+    };
+  }
+}

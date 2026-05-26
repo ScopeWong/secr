@@ -1,0 +1,39 @@
+// Copyright (c) Secr.
+//
+// common.proto — OpenAPI 跨模块复用的通用消息。
+//
+// 说明：从原 openapi.proto 单文件契约拆出。所有页面模块各自有专属 *.proto
+// （node / task / task_group / instance / namespace / config / audit / alert /
+//  auth_key / cluster_task / auth / docs），共享的工具消息集中在这里。
+//
+// 字段命名一律 snake_case，server 端注册自定义 codec（protojson UseProtoNames）确保
+// 出入参 JSON 与 proto 字段名一致。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// PageReq 通用分页请求字段。
+message PageReq {
+  // 页码，从 1 开始；0 视作 1。
+  int32 page = 1;
+  // 单页大小；0 走服务端默认（20）。
+  int32 size = 2;
+}
+
+// Empty 占位响应 / 占位请求。
+message Empty {}
+
+// OK 通用 ok 响应，{"ok": true}
+message OK {
+  bool ok = 1;
+}
+
+// GetByIDReq 单条主键查询入参。
+message GetByIDReq {
+  int64 id = 1;
+}

@@ -1,0 +1,253 @@
+// Copyright (c) Secr.
+//
+// agent.proto — Agent 与 Server 之间的契约（注册 / 环境检查 / 心跳 / 任务上报）。
+//
+// 通信形态：HTTP+JSON（kratos transport/http） + gRPC（kratos transport/grpc）双协议；
+// HTTP 路径由 (google.api.http) 注解显式声明，与 protoc-gen-go-http 生成的注册函数保持一致。
+//
+// 字段命名一律 snake_case，server 端注册自定义 codec（protojson UseProtoNames）确保
+// 出入参 JSON 与 proto 字段名一致。
+
+syntax = "proto3";
+
+package secr.agent.v1;
+
+import "google/api/annotations.proto";
+
+option go_package = "github.com/secr/server/api/gen/agent/v1;agentpb";
+option java_package = "com.secr.agent.v1";
+option java_multiple_files = true;
+
+// ============================================================================
+// 注册 / 环境检查
+// ============================================================================
+
+// RegisterReq Agent 启动 / 重连时上报。
+message RegisterReq {
+  // 已分配的 node_id；首次启动为空，由 server 生成
+  string node_id  = 1;
+  // 上报 IP（容器内默认取 HOST_IP env，回退本机非回环 IPv4）
+  string ip       = 2;
+  string hostname = 3;
+  // 序列化后的 labels JSON（agent 端 yaml.Labels 直接 json.Marshal）
+  string labels   = 4;
+}
+
+message RegisterResp {
+  string node_id = 1;
+  // 节点状态枚举，与 server 端 NodeStatus 对齐
+  int32  status  = 2;
+  bool   is_new  = 3;
+  repeated string env_check_cmds = 4;
+}
+
+// EnvCheckReq agent 跑完环境检查命令后回报缺失项
+message EnvCheckReq {
+  string node_id = 1;
+  repeated string missing = 2;
+}
+
+// ============================================================================
+// 心跳
+// ============================================================================
+
+message CPUInfo {
+  int32  total          = 1;
+  double used_pct       = 2;
+  double idle_pct       = 3;
+  double system_pct     = 4;
+  double io_wait_pct    = 5;
+  double agent_pct      = 6;
+  TopProcessesGroup top_processes = 7;
+}
+
+message TopProcessesGroup {
+  double top_used_min_pct = 1;
+  repeated TopProcess process_list = 2;
+}
+
+message TopProcess {
+  int32  pid      = 1;
+  string cmd      = 2;
+  double cpu      = 3;
+  string user     = 4;
+  double mem_pct  = 5;
+  double time_sec = 6;
+  string state    = 7;
+  uint64 virt_kb  = 8;
+  uint64 res_kb   = 9;
+  uint64 shr_kb   = 10;
+  string command  = 11;
+}
+
+message MemInfo {
+  double total    = 1;
+  double used     = 2;
+  double used_pct = 3;
+}
+
+message DiskInfo {
+  double total    = 1;
+  double used     = 2;
+  double avail    = 3;
+  double used_pct = 4;
+}
+
+message RunningTask {
+  string task_id    = 1;
+  string name       = 2;
+  int32  pid        = 3;
+  int64  run_id     = 4;
+  int64  started_at = 5;
+}
+
+message HeartbeatReq {
+  string   node_id = 1;
+  string   ip      = 2;
+  CPUInfo  cpu     = 3;
+  MemInfo  mem     = 4;
+  DiskInfo disk    = 5;
+  int32    running_tasks = 6;
+  repeated RunningTask running = 7;
+  string   ws_addr = 8;
+}
+
+message TaskDispatch {
+  string task_id      = 1;
+  string name         = 2;
+  int64  run_id       = 3;
+  string cmd          = 4;
+  int32  cpu_limit    = 5;
+  int32  mem_limit_mb = 6;
+  int32  timeout_sec  = 7;
+  string metadata     = 8;
+  // 命名空间ID（agent 渲染 task_metadata_path_template 中的 {namespace_id} 占位符使用）。
+  // 0 表示无命名空间（兼容旧任务）；agent 在路径渲染时按 "0" 字面量处理。
+  int64  namespace_id = 9;
+}
+
+message AgentRuntimeConfig {
+  int32  report_interval  = 1;
+  string log_dir          = 2;
+  int32  max_ws_per_node  = 3;
+
+  int32  ws_port           = 4;
+  string ws_session_secret = 5;
+  bool   ws_use_ssl        = 6;
+  string ws_cert_pem       = 7;
+  string ws_key_pem        = 8;
+
+  bool   oss_enabled    = 9;
+  string oss_provider   = 10;
+  string oss_endpoint   = 11;
+  string oss_region     = 12;
+  string oss_bucket     = 13;
+  string oss_access_key = 14;
+  string oss_secret_key = 15;
+  string oss_prefix     = 16;
+  bool   oss_use_ssl    = 17;
+
+  repeated string env_check_cmds = 18;
+
+  // 单个任务 metadata 信息存储路径模板（控制台"全局配置 → Agent 配置"下发）。
+  // 占位符：
+  //   {namespace_id} —— 任务命名空间ID（无命名空间时按 "0" 渲染）
+  //   {task_id}      —— 任务的字符串 task_id
+  // 默认值（agent 端兜底，不强制要求 server 下发非空）：
+  //   /data/secr/task/metadata/{namespace_id}/{task_id}/metadata.json
+  // agent 在任务终态上报前读取该路径文件，把内容（必须为 JSON object）浅合并到
+  // 原任务 metadata 之上，再随 TaskReportReq.metadata 上报给 server。
+  string task_metadata_path_template = 19;
+}
+
+// HeartbeatResp 心跳响应。
+//
+// 自 PR-Subscribe 起，任务派发与 agent 配置下发已迁移到流式接口 Subscribe；
+// 心跳只承担"告知节点存活 + 协商心跳间隔"两件事。
+//   - field 2 (tasks)        : 历史字段，已下线，保留 reserved 防止协议复用。
+//   - field 3 (agent_config) : 历史字段，已下线，保留 reserved 防止协议复用。
+message HeartbeatResp {
+  int32 interval = 1;
+  reserved 2, 3;
+  reserved "tasks", "agent_config";
+}
+
+// 客户端订阅请求
+message SubscribeReq {
+  string node_id = 1; // 客户端ID
+}
+
+// 服务端下发的消息
+message PushMessage {
+  string             type = 1; // 消息下发内容 config / task
+  TaskDispatch       task = 2; // 任务调度内容
+  AgentRuntimeConfig agent_config = 3; // 服务端下发的配置
+}
+
+// ============================================================================
+// 任务上报
+// ============================================================================
+
+message TaskReportReq {
+  string task_id     = 1;
+  int64  run_id      = 2;
+  string state       = 3;
+  int32  exit_code   = 4;
+  string stdout_tail = 5;
+  string stderr_tail = 6;
+  string stdout_path = 7;
+  string stderr_path = 8;
+  int64  started_at  = 9;
+  int64  finished_at = 10;
+  // 任务终态时由 agent 合并后上报的最终 metadata（JSON object 字符串）。
+  // 合并规则：以本地 task_metadata_path_template 文件内容为主，浅合并覆盖原任务 metadata 同名 key。
+  // 文件不存在 / 解析失败 / 模板为空时，agent 直接回填原任务 metadata。
+  // 大小校验：server 端按 GlobalConfig.task_metadata_max_bytes 进行校验，超限拒绝写库。
+  string metadata    = 11;
+}
+
+// Empty 占位响应；与 OK 区分用于"无结果"语义。
+message Empty {}
+
+// OK 通用 ok 响应：{"ok":true}（HTTP 旧路由保持兼容）
+message OK { bool ok = 1; }
+
+// ============================================================================
+// AgentService - HTTP + gRPC 双协议
+// ============================================================================
+service AgentService {
+  // 注册节点
+  rpc Register(RegisterReq) returns (RegisterResp) {
+    option (google.api.http) = {
+      post: "/agent/v1/register"
+      body: "*"
+    };
+  }
+
+  // 上报环境检查结果
+  rpc FinishEnvCheck(EnvCheckReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/agent/v1/env_check"
+      body: "*"
+    };
+  }
+
+  // 心跳
+  rpc Heartbeat(HeartbeatReq) returns (HeartbeatResp) {
+    option (google.api.http) = {
+      post: "/agent/v1/heartbeat"
+      body: "*"
+    };
+  }
+
+  // 任务执行结果上报
+  rpc ReportTask(TaskReportReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/agent/v1/task_report"
+      body: "*"
+    };
+  }
+
+  // 服务端流式 RPC：客户端订阅，服务端主动下发消息
+  rpc Subscribe (SubscribeReq) returns (stream PushMessage);
+}

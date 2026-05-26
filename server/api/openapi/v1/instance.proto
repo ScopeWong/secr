@@ -1,0 +1,74 @@
+// Copyright (c) Secr.
+//
+// instance.proto — 提交实例（InstanceList 页面）模块。
+//
+// 对应前端 web/src/api/instance.ts、web/src/pages/InstanceList.tsx。
+//
+// 注意：
+//   - 流式日志下载 (`GET /api/v1/runs/{id}/log/download?stream=...`) 因为响应是任意字节流，
+//     不走 proto；由 server stdlib handler 提供。
+//   - 历史曾有 server 端 `/api/v1/cluster_tasks/upload_log` 用于"拉日志写 OSS"，
+//     已重构为由 Agent 自身经 WebSocket 指令 `log_upload` 直接上传，server 不再持有 OSS 凭据。
+//     因此本 proto 不收编 UploadLog；前端改走 WS。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// Instance 提交实例（来自 data.TaskRun，附富信息）。
+// 字段顺序与 TaskRun 一致，再追加 4 个富信息字段，wire 等价旧 fallback 的扁平化输出。
+message Instance {
+  int64  id            = 1;
+  string task_id       = 2;
+  string node_id       = 3;
+  int64  namespace_id  = 4;
+  int64  group_id      = 5;
+  string source        = 6;
+  string state         = 7;
+  int32  exit_code     = 8;
+  string stdout_url    = 9;
+  string stderr_url    = 10;
+  string stdout_tail   = 11;
+  string stderr_tail   = 12;
+  string started_at    = 13;
+  string finished_at   = 14;
+  string created_at    = 15;
+  string updated_at    = 16;
+  // 富信息
+  string task_name      = 17;
+  string group_name     = 18;
+  string group_biz_id   = 19;
+  string namespace_name = 20;
+}
+
+message ListInstancesReq {
+  string state       = 1;
+  string source      = 2; // task | group
+  string node_id     = 3;
+  optional int64 namespace_id = 4;
+  optional int64 group_id     = 5;
+  string keyword     = 6;
+  PageReq page       = 7;
+}
+
+message ListInstancesResp {
+  repeated Instance list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+service InstanceService {
+  rpc List(ListInstancesReq) returns (ListInstancesResp) {
+    option (google.api.http) = {
+      get: "/api/v1/instances"
+    };
+  }
+}

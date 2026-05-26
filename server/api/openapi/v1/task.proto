@@ -1,0 +1,200 @@
+// Copyright (c) Secr.
+//
+// task.proto — 任务管理（TaskList / TaskDetail 页面）模块。
+//
+// 对应前端 web/src/api/task.ts、web/src/pages/TaskList.tsx、TaskDetail.tsx。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+import "api/openapi/v1/callback.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// Task 与 data.Task 的 JSON wire 严格对齐：字段名走 snake_case，protojson 编码时由
+// snakeCaseJSONCodec 保证；EmitUnpopulated=true 故零值字段也会输出。
+message Task {
+  int64  id                = 1;
+  string task_id           = 2;
+  int64  namespace_id      = 3;
+  int64  group_id          = 4;
+  string group_name        = 5;  // service 列表注入；详情时通常为空
+  string name              = 6;
+  string cmd               = 7;
+  int32  cpu_limit         = 8;  // 0~100，0 不限
+  int32  mem_limit_mb      = 9;
+  int32  timeout_sec       = 10;
+  string target_mode       = 11; // auto | manual
+  string target_node_id    = 12;
+  // 状态枚举：draft / pending / scheduled / running / succeeded / failed / canceled / timeout
+  string state             = 13;
+  string scheduled_node_id = 14;
+  int32  exit_code         = 15;
+  string operator          = 16;
+  string started_at        = 17; // RFC3339
+  string finished_at       = 18;
+  string callback_url      = 19;
+  string callback_auth     = 20; // ""(none) | bearer | basic
+  string callback_cred     = 21;
+  // 业务 metadata，JSON 字符串，最大长度受 GlobalConfig.task_metadata_max_bytes 限制
+  string metadata          = 22;
+  string created_at        = 23;
+  string updated_at        = 24;
+  // M11：任务绑定的回调方式列表（按 task_callback_bindings 联表注入）。
+  // 详情/列表透出供前端展示"该任务关联了哪些 hook"。
+  repeated CallbackHook callbacks = 25;
+}
+
+// TaskRun data.TaskRun 的 wire 镜像（GET /api/v1/tasks/{id}/runs 的列表项）。
+message TaskRun {
+  int64  id           = 1;
+  string task_id      = 2;
+  string node_id      = 3;
+  int64  namespace_id = 4;
+  int64  group_id     = 5;
+  string source       = 6;  // task | group
+  string state        = 7;
+  int32  exit_code    = 8;
+  string stdout_url   = 9;
+  string stderr_url   = 10;
+  string stdout_tail  = 11;
+  string stderr_tail  = 12;
+  string started_at   = 13;
+  string finished_at  = 14;
+  string created_at   = 15;
+  string updated_at   = 16;
+}
+
+message ListRunsResp {
+  repeated TaskRun list = 1;
+  int64 total = 2;
+}
+
+message CreateTaskReq {
+  string name           = 1;
+  string cmd            = 2;
+  int32  cpu_limit      = 3;
+  int32  mem_limit_mb   = 4;
+  int32  timeout_sec    = 5;
+  string target_mode    = 6; // auto | manual
+  string target_node_id = 7;
+  int64  namespace_id   = 8;
+  int64  group_id       = 9;
+  bool   draft          = 10;
+  string metadata       = 11;
+  // M11：任务回调方式（一对多）。
+  //   - 每条 CallbackConfig 可以是"复用既有 hook"（仅填 id）或"临时新建"（填 name + oneof config，
+  //     server 端按 hash 去重）。详细语义见 callback.proto::CallbackConfig 注释。
+  //   - 留空（[]）表示该任务不触发任何回调。
+  //   - 弃用字段（旧 callback_url / callback_auth / callback_cred）已删除——
+  //     旧客户端如仍发送，protojson 解析会忽略。
+  repeated CallbackConfig callbacks = 13;
+}
+
+message ListTasksReq {
+  string  state        = 1;
+  string  keyword      = 2;
+  string  node_id      = 3;
+  // namespace_id / group_id 走 optional：前端不传字段表示不过滤，
+  // 传 0 表示精确匹配 0（业务上 0 不出现）。
+  optional int64 namespace_id = 4;
+  optional int64 group_id     = 5;
+  PageReq page         = 6;
+}
+
+message ListTasksResp {
+  repeated Task list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+message ListDraftFreeTasksReq {
+  string operator = 1;
+  int32  limit    = 2;
+}
+
+message ListDraftFreeTasksResp {
+  repeated Task list = 1;
+}
+
+// BulkCleanTasksReq M8.3 一键清理：按状态白名单批量删除独立任务（group_id=0）。
+//
+// states 为空切片视为 noop；include_instances=true 时级联删除关联的 task_run。
+message BulkCleanTasksReq {
+  repeated string states            = 1;
+  bool            include_instances = 2;
+}
+
+message BulkCleanTasksResp {
+  int64 deleted_tasks = 1;
+  int64 deleted_runs  = 2;
+}
+
+// TaskService — 任务管理。
+service TaskService {
+  // 注意：/api/v1/tasks/draft_free 是更精确路径，必须在 /api/v1/tasks 之前注册才能不被吞。
+  // protoc-gen-go-http 路由是按 RPC 声明顺序注册的，所以这里要把 DraftFree 写在 List 之前。
+  rpc DraftFree(ListDraftFreeTasksReq) returns (ListDraftFreeTasksResp) {
+    option (google.api.http) = {
+      get: "/api/v1/tasks/draft_free"
+    };
+  }
+  rpc List(ListTasksReq) returns (ListTasksResp) {
+    option (google.api.http) = {
+      get: "/api/v1/tasks"
+    };
+  }
+  rpc Create(CreateTaskReq) returns (Task) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks"
+      body: "*"
+    };
+  }
+  rpc Get(GetByIDReq) returns (Task) {
+    option (google.api.http) = {
+      get: "/api/v1/tasks/{id}"
+    };
+  }
+  rpc Runs(GetByIDReq) returns (ListRunsResp) {
+    option (google.api.http) = {
+      get: "/api/v1/tasks/{id}/runs"
+    };
+  }
+  rpc Cancel(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/{id}/cancel"
+      body: "*"
+    };
+  }
+  rpc Rerun(GetByIDReq) returns (Task) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/{id}/rerun"
+      body: "*"
+    };
+  }
+  rpc Submit(GetByIDReq) returns (Task) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/{id}/submit"
+      body: "*"
+    };
+  }
+  rpc DeleteDraft(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/{id}/delete_draft"
+      body: "*"
+    };
+  }
+  // M8.3：按状态批量清理独立任务。
+  rpc BulkClean(BulkCleanTasksReq) returns (BulkCleanTasksResp) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/bulk_clean"
+      body: "*"
+    };
+  }
+}

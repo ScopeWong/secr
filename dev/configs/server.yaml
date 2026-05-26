@@ -1,0 +1,71 @@
+# ============================================================================
+# secr server 本地开发/测试配置（make test 专用）
+# ----------------------------------------------------------------------------
+# - 与 server/configs/server.yaml 隔离，独立沙盒，运行期产出全部落在 dev/ 目录下，
+#   避免污染源码仓库（dev/data、dev/*.log 已在 .gitignore 忽略）。
+# - cwd 由 make test 切到 secr/dev/，下面的 ./xxx 相对路径都以 dev/ 为根。
+# ============================================================================
+
+server:
+  http_addr: 0.0.0.0:8080      # 前端 + OpenAPI（同源同端口）
+  grpc_addr: 0.0.0.0:9090      # Agent + OpenAPI gRPC
+  web_addr: ""
+  # 本地测试默认走 //go:embed 嵌入的 SPA（make build 已生成）；
+  # 想热改前端时把下面打开：web_dir: "../web/dist"
+  web_dir: ""
+  i18n_default: zh-CN
+
+data:
+  database:
+    driver: sqlite              # sqlite | mysql
+    # 测试 DB 落到 dev/data/，clean 时直接删该目录即可重置
+    source: ./data/secr.db
+
+auth:
+  tokens:
+    - token: "secr-openapi-token-001"
+      scope: "openapi:rw"
+  require_for_console: true
+  console:
+    username: "admin"
+    password: "admin123"
+    session_secret: ""
+    session_ttl_seconds: 43200
+
+policy:
+  cluster:
+    node_disable_after_seconds: 60
+    default_report_interval: 10
+    default_resource_threadhold_type: max
+    default_max_resource_pct: 80
+    default_min_resource_remain_pct: 0
+    default_heartbeat_priority_pct: 10
+    default_callback_max_retry_num: 2
+    default_callback_retry_interval_ms: 5000
+  agent:
+    # 本地测试：让 agent 任务日志写到 dev/agent-task-logs/，避免去碰系统 /data/ 路径
+    default_log_dir: "./agent-task-logs/"
+    default_task_metadata_max_bytes: 2048
+    default_task_metadata_path_template: "./agent-task-meta/{namespace_id}/{task_id}/metadata.json"
+    default_env_check_cmds:
+      - "command -v python3"
+      - "command -v java"
+      - "command -v sh"
+      - "command -v bash"
+    ws:
+      default_max_ws_per_node: 32
+      ws_port: 18081
+      ws_session_secret: "secr-ws-shared-secret"
+      ws_use_ssl: false
+      ws_cert_pem: ""
+      ws_key_pem: ""
+    oss:
+      enabled: false
+      provider: "minio"
+      endpoint: "127.0.0.1:9000"
+      region: "us-east-1"
+      bucket: "secr-task-logs"
+      access_key: ""
+      secret_key: ""
+      prefix: "task-logs/"
+      use_ssl: false

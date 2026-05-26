@@ -1,0 +1,34 @@
+# ============================================================================
+# Agent 本地测试配置：fake 节点 #3
+# ============================================================================
+
+server:
+  grpc: 127.0.0.1:9090
+
+agent:
+  state_file: "./agent-state-3.json"
+  fake_ip: "10.99.0.3"
+  fake_hostname: "fake-node-3"
+  report_interval: 10
+  register_retry_interval: 5
+  labels:
+    region: "local"
+    role: "test"
+    node: "fake-3"
+
+ws:
+  enabled: true
+  listen: "0.0.0.0:18083"
+  token: "secr-ws-shared-secret"
+  max_sessions: 5
+
+oss:
+  enabled: false
+  provider: ""
+  endpoint: ""
+  region: ""
+  bucket: ""
+  access_key: ""
+  secret_key: ""
+  prefix: ""
+  use_ssl: true

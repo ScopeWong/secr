@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Secr · 中书省 favicon
+  设计语义（一图三关，纯建筑无人物）：
+    1) Q 版古代官署小殿（朱柱、金匾、双层飞檐、宝顶印玺）→ "中书省"古代官署
+    2) 屋脊上方金色弧形光带，从屋脊向左右两侧节点辐射         → "任务下发"
+    3) 殿身两侧底部各一颗发光节点（紫粉渐变 + 白色高光）       → "节点管理"
+  配色与登录页同色域：紫蓝 #6c8aff / 紫 #b88bff / 粉 #ff8fc7 /
+  暖金 #f0a85a / 朱红 #d85b5b / 青瓦 #4a6da8。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Secr 中书省">
+  <defs>
+    <!-- 圆形背景：紫蓝 → 浅紫 → 浅粉 -->
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c8d6ff"/>
+      <stop offset="50%" stop-color="#e3d2ff"/>
+      <stop offset="100%" stop-color="#ffd0ee"/>
+    </linearGradient>
+    <!-- 屋顶青瓦：深蓝紫 → 浅蓝紫 -->
+    <linearGradient id="roof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5a73e8"/>
+      <stop offset="100%" stop-color="#8aa0ff"/>
+    </linearGradient>
+    <!-- 殿身朱红 -->
+    <linearGradient id="wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e76b6b"/>
+      <stop offset="100%" stop-color="#c9434f"/>
+    </linearGradient>
+    <!-- 金匾 -->
+    <linearGradient id="plaque" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff0b8"/>
+      <stop offset="100%" stop-color="#f0a85a"/>
+    </linearGradient>
+    <!-- 节点 -->
+    <radialGradient id="node" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffb1de"/>
+      <stop offset="100%" stop-color="#9466e6"/>
+    </radialGradient>
+    <!-- 任务下发光带 -->
+    <linearGradient id="beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f0a85a" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#ffd76a" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#ff8fc7" stop-opacity="0.9"/>
+    </linearGradient>
+    <linearGradient id="beam2" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#ff8fc7" stop-opacity="0.9"/>
+      <stop offset="50%" stop-color="#ffd76a" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#f0a85a" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 背景圆 -->
+  <circle cx="32" cy="32" r="30" fill="url(#bg)"/>
+
+  <!-- ===== 任务下发：屋脊向两侧节点发射的金色光带（先画，置于殿身后） ===== -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M 32 14 Q 18 14 9 50" stroke="url(#beam)" stroke-width="2.2" opacity="0.85"/>
+    <path d="M 32 14 Q 46 14 55 50" stroke="url(#beam2)" stroke-width="2.2" opacity="0.85"/>
+    <!-- 光带上的小光粒，强化"流向" -->
+    <circle cx="16" cy="22" r="0.9" fill="#fff3b8"/>
+    <circle cx="48" cy="22" r="0.9" fill="#fff3b8"/>
+    <circle cx="12" cy="36" r="0.7" fill="#ffd76a"/>
+    <circle cx="52" cy="36" r="0.7" fill="#ffd76a"/>
+  </g>
+
+  <!-- ===== 主屋顶（歇山顶，夸张大屋檐 + 翘角） ===== -->
+  <!-- 上层屋顶：一条宽弧形，两端尖角向上翘起 -->
+  <path d="M 14 24 Q 32 10 50 24 L 54 27 Q 52 22 32 14 Q 12 22 10 27 Z"
+        fill="url(#roof)" stroke="#3b4fa8" stroke-width="0.6" stroke-linejoin="round"/>
+  <!-- 屋顶高光 -->
+  <path d="M 18 22 Q 32 14 46 22" stroke="#ffffff" stroke-width="1" opacity="0.45" fill="none" stroke-linecap="round"/>
+  <!-- 屋脊（中间一条横线）+ 正中宝顶（紫色印玺，呼应"中书省"印信） -->
+  <line x1="16" y1="25" x2="48" y2="25" stroke="#2f3f8a" stroke-width="0.6" opacity="0.55"/>
+  <circle cx="32" cy="14.5" r="2.4" fill="#9466e6" stroke="#5a3aa8" stroke-width="0.5"/>
+  <circle cx="32" cy="14.5" r="0.9" fill="#fff3b8"/>
+
+  <!-- ===== 下层屋檐（更宽一点） ===== -->
+  <path d="M 11 32 Q 32 24 53 32 L 56 35 Q 53 32 32 28 Q 11 32 8 35 Z"
+        fill="url(#roof)" stroke="#3b4fa8" stroke-width="0.6" stroke-linejoin="round"/>
+  <line x1="13" y1="33" x2="51" y2="33" stroke="#2f3f8a" stroke-width="0.5" opacity="0.5"/>
+
+  <!-- ===== 殿身：朱红墙体 + 两根红柱 + 中央金匾 ===== -->
+  <!-- 台基 -->
+  <rect x="11" y="48" width="42" height="4" rx="1" fill="#a8a8c2"/>
+  <rect x="9" y="50" width="46" height="3" rx="1" fill="#c8c8da"/>
+  <!-- 主墙体 -->
+  <rect x="14" y="35" width="36" height="14" fill="url(#wall)"/>
+  <!-- 红柱 -->
+  <rect x="15" y="35" width="2.4" height="14" fill="#a83434"/>
+  <rect x="46.6" y="35" width="2.4" height="14" fill="#a83434"/>
+  <!-- 朱门（中间深色拱门，体现殿宇感） -->
+  <path d="M 28 49 L 28 42 Q 32 39 36 42 L 36 49 Z" fill="#7a2530"/>
+  <line x1="32" y1="40.5" x2="32" y2="49" stroke="#3a1218" stroke-width="0.5" opacity="0.7"/>
+  <circle cx="30" cy="45.5" r="0.5" fill="#f0a85a"/>
+  <circle cx="34" cy="45.5" r="0.5" fill="#f0a85a"/>
+  <!-- 中央金匾（"中书省"诏令之意，竖三道纹象征诏书文字） -->
+  <rect x="24" y="35.5" width="16" height="5" rx="0.8" fill="url(#plaque)" stroke="#a86a1a" stroke-width="0.5"/>
+  <line x1="28" y1="36.6" x2="28" y2="39.4" stroke="#a86a1a" stroke-width="0.6"/>
+  <line x1="32" y1="36.6" x2="32" y2="39.4" stroke="#a86a1a" stroke-width="0.6"/>
+  <line x1="36" y1="36.6" x2="36" y2="39.4" stroke="#a86a1a" stroke-width="0.6"/>
+
+  <!-- ===== 节点管理：殿前左右两颗发光节点 ===== -->
+  <g>
+    <circle cx="9" cy="50" r="3.6" fill="url(#node)" stroke="#7a4ad8" stroke-width="0.5"/>
+    <circle cx="8.2" cy="49.2" r="1.1" fill="#ffffff" opacity="0.9"/>
+    <circle cx="55" cy="50" r="3.6" fill="url(#node)" stroke="#7a4ad8" stroke-width="0.5"/>
+    <circle cx="54.2" cy="49.2" r="1.1" fill="#ffffff" opacity="0.9"/>
+  </g>
+</svg>

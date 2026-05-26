@@ -1,0 +1,212 @@
+// Copyright (c) Secr.
+//
+// node.proto — 节点管理（NodeList / NodeDetail 页面）模块。
+//
+// 对应前端 web/src/api/node.ts、web/src/pages/NodeList.tsx、NodeDetail.tsx。
+//
+// 注意：WebSocket 终端 (`GET /api/v1/nodes/{id}/ws`) 因 protoc-gen-go-http 不支持
+// hijack 依然走 server stdlib handler（在 openapi.go 注册），此 proto 不收编。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+// =============================================================================
+// 节点资源 / 运行情况 —— 严格对齐 agent.proto::HeartbeatReq 嵌套结构
+//
+// 设计意图（与 server/api/agent/v1/agent.proto 同名子消息一一对齐）：
+//   - 字段名 / 类型 / 编号一律与 HeartbeatReq 保持一致；
+//   - openapi 与 agent 是两个不同 package，不直接 import agent.proto，
+//     避免对外契约耦合到 agent 内部协议。这里在 openapi 包里"重定义同形结构"，
+//     由 adapter 负责把 *data.Node（DB 历史扁平列）回填成嵌套结构；
+//   - mem.total / used 与 disk.total / used / avail 单位为 GB（double，两位小数），
+//     与 agent 上报口径完全一致；DB 端字节列在 adapter 内 /1024^3 后填入；
+//   - top_processes 在 DB 中以 JSON 字符串落库，
+//     adapter 内反序列化回 NodeTopProcessesGroup；
+//   - running 列表来源于 server 内存的 RunningRegistry（agent 心跳实时 push），
+//     列表 / 详情接口都现取现填。
+// =============================================================================
+
+message NodeTopProcess {
+  int32  pid      = 1;
+  string cmd      = 2;
+  double cpu      = 3;
+  string user     = 4;
+  double mem_pct  = 5;
+  double time_sec = 6;
+  string state    = 7;
+  uint64 virt_kb  = 8;
+  uint64 res_kb   = 9;
+  uint64 shr_kb   = 10;
+  string command  = 11;
+}
+
+message NodeTopProcessesGroup {
+  // 上报阈值（单核 cpu% ≥ 该值的进程才会进入 process_list；agent 默认 10）
+  double top_used_min_pct = 1;
+  repeated NodeTopProcess process_list = 2;
+}
+
+message NodeCPUInfo {
+  int32  total          = 1; // 总核数
+  double used_pct       = 2; // 已用百分比 0~100
+  double idle_pct       = 3;
+  double system_pct     = 4;
+  double io_wait_pct    = 5;
+  double agent_pct      = 6;
+  NodeTopProcessesGroup top_processes = 7;
+}
+
+message NodeMemInfo {
+  double total    = 1; // GB
+  double used     = 2; // GB
+  double used_pct = 3; // 0~100
+}
+
+message NodeDiskInfo {
+  double total    = 1; // GB
+  double used     = 2; // GB
+  double avail    = 3; // GB
+  double used_pct = 4; // 0~100
+}
+
+message NodeRunningTask {
+  string task_id    = 1;
+  string name       = 2;
+  int32  pid        = 3;
+  int64  run_id     = 4;
+  int64  started_at = 5; // unix 秒
+}
+
+message Node {
+  // ============= 节点元信息（不在 HeartbeatReq 范畴内，独立管理） =============
+  int64  id           = 1;
+  string node_id      = 2;
+  string hostname     = 3;
+  string ip           = 4;
+  // 节点启用状态：0=禁用，1=启用
+  int32  status       = 5;
+  string disable_reason = 6;
+  // 心跳时间，RFC3339
+  string last_heartbeat_at = 7;
+  string created_at   = 8;
+  // 是否允许 WebSocket 终端
+  bool   ws_enabled   = 9;
+  // 是否允许执行任意命令
+  bool   ws_allow_exec = 10;
+  // server 注入字段：当前操作者可用的 WS 一次性令牌；列表 / 详情时由 server 写回，
+  // 业务模型本身并不持久化此字段。前端凭此拼接 ws://.../ws?token=... 直连 Agent。
+  string ws_token     = 11;
+  // server 派生字段：心跳是否在阈值内（在线维度）；持久层不存。
+  bool   online       = 12;
+  // server 派生字段：等价于 status == 0，仅为前端便利；持久层不存。
+  bool   disabled     = 13;
+
+  // labels：DB 中 JSON 字符串原文（{"region":"...","role":"..."}）；
+  // HeartbeatReq 没有 labels（label 来自 RegisterReq），故归于元信息。
+  string labels       = 27;
+  // ws_addr：与 HeartbeatReq.ws_addr 同义，节点 WS 服务的可达地址（IP:Port）。
+  string ws_addr      = 28;
+  // updated_at：DB 行更新时间，RFC3339。
+  string updated_at   = 29;
+
+  // 资源 / 运行情况；首次注册尚未上报心跳时所有指标为零值。
+  // 字段编号与 HeartbeatReq 对齐：cpu=3 / mem=4 / disk=5 / running_tasks=6 /
+  // running=7 / ws_addr=8（ws_addr 在 28，与元信息合并）。
+  NodeCPUInfo  cpu           = 33;
+  NodeMemInfo  mem           = 34;
+  NodeDiskInfo disk          = 35;
+  int32        running_tasks = 36;
+  repeated NodeRunningTask running = 37;
+}
+
+message ListNodesReq {
+  // 关键字（hostname / ip / node_id 模糊匹配）
+  string keyword = 1;
+  // 启用状态过滤；不传则全部（optional 区分"未传"与"传 0"）
+  optional int32 status = 2;
+  PageReq page   = 3;
+}
+
+message ListNodesResp {
+  repeated Node list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+message DisableNodeReq {
+  int64  id     = 1;
+  string reason = 2;
+}
+
+message ToggleWSReq {
+  int64 id              = 1;
+  bool  ws_enabled      = 2;
+  bool  ws_allow_exec   = 3;
+}
+
+// RunningTaskBrief 节点上 Agent 心跳里携带的 running 任务摘要。
+message RunningTaskBrief {
+  string task_id    = 1;
+  string name       = 2;
+  int32  pid        = 3;
+  int64  run_id     = 4;
+  int64  started_at = 5;
+}
+
+message ListRunningTasksResp {
+  repeated RunningTaskBrief list = 1;
+  int32 total = 2;
+  // server 派生字段：被查询节点的 node_id（agent 注册时分配），便于前端联调。
+  string node_id = 3;
+}
+
+// NodeService — 节点管理。
+service NodeService {
+  rpc List(ListNodesReq) returns (ListNodesResp) {
+    option (google.api.http) = {
+      get: "/api/v1/nodes"
+    };
+  }
+  rpc Get(GetByIDReq) returns (Node) {
+    option (google.api.http) = {
+      get: "/api/v1/nodes/{id}"
+    };
+  }
+  rpc Delete(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      delete: "/api/v1/nodes/{id}"
+    };
+  }
+  rpc Enable(GetByIDReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/nodes/{id}/enable"
+      body: "*"
+    };
+  }
+  rpc Disable(DisableNodeReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/nodes/{id}/disable"
+      body: "*"
+    };
+  }
+  rpc ToggleWS(ToggleWSReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/nodes/{id}/ws_toggle"
+      body: "*"
+    };
+  }
+  rpc ListRunningTasks(GetByIDReq) returns (ListRunningTasksResp) {
+    option (google.api.http) = {
+      get: "/api/v1/nodes/{id}/running_tasks"
+    };
+  }
+}

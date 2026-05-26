@@ -1,0 +1,85 @@
+// Copyright (c) Secr.
+//
+// cluster_task.proto — 集群任务（ClusterTaskPage 页面）模块，主要用于"主动安装 Agent"。
+//
+// 对应前端 web/src/api/cluster_task.ts、web/src/pages/ClusterTaskPage.tsx。
+//
+// 注意：历史上的 `/api/v1/cluster_tasks/upload_log` 已重构为
+// "Agent 经 WebSocket 指令 log_upload 自行上传 OSS"，server 端不再持有 OSS 凭据，
+// 因此 proto 不再声明对应 RPC，前端从 WebSocket 触发即可。
+
+syntax = "proto3";
+
+package secr.openapi.v1;
+
+import "google/api/annotations.proto";
+import "api/openapi/v1/common.proto";
+
+option go_package = "github.com/secr/server/api/gen/openapi/v1;openapipb";
+option java_package = "com.secr.openapi.v1";
+option java_multiple_files = true;
+
+message ClusterTask {
+  int64  id        = 1;
+  string kind      = 2; // install_agent / ...
+  string status    = 3; // pending / running / success / failed
+  // 0 ~ 100
+  int32  progress  = 4;
+  // 任务描述用的目标信息（host/port/user 等），JSON
+  string target    = 5;
+  // 累积执行日志
+  string log       = 6;
+  // 任务最终产物（如 presigned URL）
+  string result    = 7;
+  string operator  = 8;
+  string created_at = 9;
+  string updated_at = 10;
+}
+
+message InstallAgentReq {
+  string host           = 1;
+  int32  port           = 2; // 默认 22
+  string user           = 3;
+  string password       = 4; // 与 private_key 二选一
+  string private_key    = 5;
+  // 字段 6 (agent_config) 已废弃：agent.yaml 由 server 从"全局配置 → Agent 配置"实时组装。
+  reserved 6;
+  reserved "agent_config";
+  string install_dir    = 7;
+}
+
+message InstallAgentResp {
+  int64 task_id = 1;
+}
+
+message ListClusterTasksReq {
+  string kind   = 1;
+  string status = 2;
+  PageReq page  = 3;
+}
+
+message ListClusterTasksResp {
+  repeated ClusterTask list = 1;
+  int64 total = 2;
+  int32 page  = 3;
+  int32 size  = 4;
+}
+
+service ClusterTaskService {
+  rpc InstallAgent(InstallAgentReq) returns (InstallAgentResp) {
+    option (google.api.http) = {
+      post: "/api/v1/cluster_tasks/install_agent"
+      body: "*"
+    };
+  }
+  rpc List(ListClusterTasksReq) returns (ListClusterTasksResp) {
+    option (google.api.http) = {
+      get: "/api/v1/cluster_tasks"
+    };
+  }
+  rpc Get(GetByIDReq) returns (ClusterTask) {
+    option (google.api.http) = {
+      get: "/api/v1/cluster_tasks/{id}"
+    };
+  }
+}
