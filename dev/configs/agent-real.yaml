@@ -19,6 +19,9 @@ agent:
     region: "local"
     role: "test"
     node: "real"
+  # 任务子进程日志根目录（冷启动兜底，运行期 server 下发覆盖）与 PID 文件固定目录
+  log_dir: "./logs/tasks"
+  task_pid_dir: "./logs/tasks/pids"
 
 ws:
   enabled: true

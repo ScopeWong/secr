@@ -7,12 +7,12 @@
 // agent_config 已下线。
 //
 // 核心职责：
-//   1. 接管 nodeID → 出站 channel 的注册/注销（subscriber registry）
-//   2. 对外暴露 Push（发任务/发配置）和 IsOnline（调度前在线检查）
-//   3. Subscribe 建立 / 断开瞬间，通过 NodeStatusGateway 推动节点状态机：
-//        - 新流建立 → MarkOnline（pending/disabled/offline → enabled）
-//        - 流断开   → MarkOffline（enabled → offline）
-//      与原有 SweepOffline 心跳超时兜底语义合并（D1 决策 = C）
+//  1. 接管 nodeID → 出站 channel 的注册/注销（subscriber registry）
+//  2. 对外暴露 Push（发任务/发配置）和 IsOnline（调度前在线检查）
+//  3. Subscribe 建立 / 断开瞬间，通过 NodeStatusGateway 推动节点状态机：
+//     - 新流建立 → MarkOnline（pending/disabled/offline → enabled）
+//     - 流断开   → MarkOffline（enabled → offline）
+//     与原有 SweepOffline 心跳超时兜底语义合并（D1 决策 = C）
 //
 // 并发：内部 sync.RWMutex 保护 subs；channel 容量 32 用作发送侧 backpressure
 // 缓冲；满了一律丢弃并记日志（绝大多数时间 channel 都接近空）。
@@ -28,7 +28,8 @@ import (
 // NodeStatusGateway Hub 对节点状态机的唯一依赖；由 *biz.NodeUsecase 实现。
 //
 // 拆出接口的目的：避免 server 包反过来直接 import biz，保持包级依赖单向：
-//   biz → service → agentsrv（current）
+//
+//	biz → service → agentsrv（current）
 type NodeStatusGateway interface {
 	// MarkOnline Subscribe 建立时调用。从 Pending/Disabled/Offline → Enabled，
 	// Enabled 状态保持不变。若节点不存在返回 nil（容忍 Agent 注册前先建流的极端情况）。
@@ -210,6 +211,17 @@ func (h *SubscriberHub) OnStreamClosed(ctx context.Context, nodeID, reason strin
 // service / wire 装配时把这个方法值绑给 *biz.TaskUsecase。
 func (h *SubscriberHub) PushTask(nodeID string, td *agentpb.TaskDispatch) bool {
 	return h.Push(nodeID, &agentpb.PushMessage{Type: "task", Task: td})
+}
+
+// PushTaskControl 下发任务运行控制指令（挂起/恢复）。
+//
+// 返回 false 表示节点不在线或队列已满——调用方（biz.TaskUsecase.control）据此
+// 拒绝改状态，保证"库里状态"与"进程状态"一致。
+func (h *SubscriberHub) PushTaskControl(nodeID string, ctrl *agentpb.TaskControl) bool {
+	if ctrl == nil {
+		return false
+	}
+	return h.Push(nodeID, &agentpb.PushMessage{Type: "task_control", TaskControl: ctrl})
 }
 
 // PushConfig 配置变更广播；GlobalConfigUsecase.Update 完成后调用。

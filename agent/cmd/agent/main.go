@@ -337,13 +337,94 @@ func subscribeLoop(
 				if td := msg.GetTask(); td != nil {
 					curLogDir := rt.LogDir()
 					curMetaTpl := rt.TaskMetadataPathTemplate()
-					go runDispatched(ctx, cli, mgr, td, curLogDir, curMetaTpl, log)
+					go runDispatched(ctx, cli, mgr, td, curLogDir, cfg.Agent.TaskPIDDir, curMetaTpl, log)
+				}
+			case "task_control":
+				if ctrl := msg.GetTaskControl(); ctrl != nil {
+					applyTaskControl(mgr, ctrl, log)
 				}
 			default:
 				log.Warn("subscribe unknown push type", zap.String("type", msg.GetType()))
 			}
 		}
 	}
+}
+
+// 控制级别（与 secr/internal/biz/control_level.go 保持一致）。
+const (
+	controlLevelService = "service" // 默认：服务业务级，信号可被服务捕获
+	controlLevelSystem  = "system"  // 系统进程级，内核强制生效
+)
+
+// applyTaskControl 执行 server 下发的挂起/恢复/终止指令。
+//
+// **级别决定信号**（这是本函数的全部策略，服务的行为不在这里决定）：
+//
+//	level=service（默认）  suspend→SIGTSTP  resume→SIGCONT  kill→SIGTERM
+//	level=system          suspend→SIGSTOP  resume→SIGCONT  kill→SIGKILL
+//
+// 语义差异：
+//   - service：SIGTSTP/SIGTERM 都可被服务捕获与忽略。agent 只把"业务意图"透传给服务，
+//     服务可以落检查点后自行暂停、立刻退出、或干脆忽略——平台不替业务做决定；
+//     作用域也只到任务主进程，子进程是否跟随由服务自己决定。
+//   - system：SIGSTOP/SIGKILL 不可捕获，内核强制冻结/杀死；作用域是**整个进程组**，
+//     用于进程已失控的兜底场景。
+//
+// 找不到运行中进程时只记 warn：可能是"指令到达时任务刚好结束"或"server 侧状态与
+// 实际不一致"，agent 不擅自改任务状态——状态由 secr 侧的上报链路收敛。
+func applyTaskControl(mgr *executor.Manager, ctrl *client.TaskControl, log *zap.Logger) {
+	if mgr == nil || ctrl == nil {
+		return
+	}
+	action := strings.ToLower(strings.TrimSpace(ctrl.GetAction()))
+	level := strings.ToLower(strings.TrimSpace(ctrl.GetLevel()))
+	if level != controlLevelSystem {
+		// 空值/未知值一律按"服务业务级"处理：宁可优雅，也不要误用不可捕获信号。
+		level = controlLevelService
+	}
+	systemLevel := level == controlLevelSystem
+
+	var sig syscall.Signal
+	switch action {
+	case "suspend":
+		if systemLevel {
+			sig = syscall.SIGSTOP
+		} else {
+			sig = syscall.SIGTSTP
+		}
+	case "resume":
+		// SIGCONT 对"内核冻结"与"服务自行暂停"都适用，两级一致。
+		sig = syscall.SIGCONT
+	case "kill":
+		if systemLevel {
+			sig = syscall.SIGKILL
+		} else {
+			sig = syscall.SIGTERM
+		}
+	default:
+		log.Warn("task_control: unknown action",
+			zap.String("task_id", ctrl.GetTaskId()), zap.String("action", action))
+		return
+	}
+	pid, ok := mgr.Signal(ctrl.GetTaskId(), sig, systemLevel)
+	if !ok {
+		log.Warn("task_control: process not found",
+			zap.String("task_id", ctrl.GetTaskId()),
+			zap.String("action", action),
+			zap.String("level", level),
+			zap.Int32("pid", pid),
+			zap.String("reason", ctrl.GetReason()))
+		return
+	}
+	log.Info("task_control applied",
+		zap.String("task_id", ctrl.GetTaskId()),
+		zap.String("action", action),
+		zap.String("level", level),
+		zap.String("signal", sig.String()),
+		zap.Int("signal_num", int(sig)),
+		zap.Int32("pid", pid),
+		zap.Int64("run_id", ctrl.GetRunId()),
+		zap.String("reason", ctrl.GetReason()))
 }
 
 // applyAgentConfig 把 server 下发的 AgentRuntimeConfig 应用到本地 runtimeState 与 ws.Manager。
@@ -434,7 +515,7 @@ func nextBackoff(cur, max time.Duration) time.Duration {
 	return next
 }
 
-func runDispatched(parent context.Context, cli *client.HTTPClient, mgr *executor.Manager, td *client.TaskDispatch, logDir string, metadataPathTpl string, log *zap.Logger) {
+func runDispatched(parent context.Context, cli *client.HTTPClient, mgr *executor.Manager, td *client.TaskDispatch, logDir string, pidDir string, metadataPathTpl string, log *zap.Logger) {
 	if mgr.Has(td.TaskId) {
 		return // 重复下发保护
 	}
@@ -460,6 +541,7 @@ func runDispatched(parent context.Context, cli *client.HTTPClient, mgr *executor
 		TimeoutSec: td.TimeoutSec,
 		Metadata:   td.Metadata,
 		LogDir:     logDir,
+		PIDDir:     pidDir,
 		OnStarted: func(pid int32) {
 			mgr.SetPID(td.TaskId, pid)
 			log.Info("task pid", zap.String("task_id", td.TaskId), zap.Int32("pid", pid))
@@ -606,12 +688,12 @@ var _ = fmt.Sprintf
 //
 // 并发：所有读写都走 mu，避免 heartbeatLoop 与上传/任务派发路径竞争。
 type runtimeState struct {
-	mu            sync.RWMutex
-	logDir        string
-	wsAddr        string
-	oss           ws.OSSSnapshot
-	envCheckCmds  []string
-	nodeID        string
+	mu           sync.RWMutex
+	logDir       string
+	wsAddr       string
+	oss          ws.OSSSnapshot
+	envCheckCmds []string
+	nodeID       string
 	// taskMetadataPathTpl 由 server 下发，用于在任务终态上报前定位\"单任务 metadata 文件\"。
 	// 占位符：{namespace_id} / {task_id}。空值时 runDispatched 走兜底常量
 	// /data/secr/task/metadata/{namespace_id}/{task_id}/metadata.json。

@@ -15,6 +15,12 @@ agent:
   labels:
     region: "local"
     role: "test"
+  # agent 派发的任务子进程日志根目录（冷启动兜底；运行期由 server 下发 agent_config.log_dir 覆盖）
+  # 任务日志文件命名：<log_dir>/<TaskID>/<RunID>.{stdout,stderr}.log
+  log_dir: "./logs"
+  # agent 派发的任务子进程 PID 文件目录（固定目录，由本地 yaml 控制）
+  # PID 文件命名：<task_pid_dir>/<TaskID>.pid，任务进程退出后自动清理
+  task_pid_dir: "./logs/pids"
 
 ws:
   # 是否启用 WebSocket 服务

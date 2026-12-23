@@ -146,6 +146,30 @@ func (a *TaskServiceAdapter) DeleteDraft(ctx context.Context, in *openapipb.GetB
 	return &openapipb.OK{Ok: true}, nil
 }
 
+// Suspend 挂起任务（Agent 对运行中进程 SIGSTOP）。
+func (a *TaskServiceAdapter) Suspend(ctx context.Context, in *openapipb.TaskControlReq) (*openapipb.OK, error) {
+	if err := a.tasks.Suspend(ctx, in.TaskId, in.RunId, operatorOf(ctx), in.Reason, in.Level); err != nil {
+		return nil, err
+	}
+	return &openapipb.OK{Ok: true}, nil
+}
+
+// Resume 恢复任务（Agent 对已挂起进程 SIGCONT）。
+func (a *TaskServiceAdapter) Resume(ctx context.Context, in *openapipb.TaskControlReq) (*openapipb.OK, error) {
+	if err := a.tasks.Resume(ctx, in.TaskId, in.RunId, operatorOf(ctx), in.Reason, in.Level); err != nil {
+		return nil, err
+	}
+	return &openapipb.OK{Ok: true}, nil
+}
+
+// Kill 终止任务进程（service→SIGTERM 可捕获；system→SIGKILL）。
+func (a *TaskServiceAdapter) Kill(ctx context.Context, in *openapipb.TaskControlReq) (*openapipb.OK, error) {
+	if err := a.tasks.Kill(ctx, in.TaskId, in.RunId, operatorOf(ctx), in.Reason, in.Level); err != nil {
+		return nil, err
+	}
+	return &openapipb.OK{Ok: true}, nil
+}
+
 // BulkClean M8.3：按状态批量清理独立任务（group_id=0）。
 func (a *TaskServiceAdapter) BulkClean(ctx context.Context, in *openapipb.BulkCleanTasksReq) (*openapipb.BulkCleanTasksResp, error) {
 	out, err := a.tasks.BulkClean(ctx, &service.BulkCleanReq{

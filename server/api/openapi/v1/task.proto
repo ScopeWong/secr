@@ -75,6 +75,19 @@ message ListRunsResp {
   int64 total = 2;
 }
 
+// TaskControlReq 任务运行控制请求（挂起 / 恢复）。
+//
+// 按 secr 字符串 task_id 定位（控制台与 Portal 都用它），run_id=0 表示该任务的全部活跃实例。
+message TaskControlReq {
+  string task_id = 1;
+  int64  run_id  = 2;
+  string reason  = 3;
+  // 控制级别：service（默认，服务业务级）| system（系统进程级）。
+  //   service → agent 发 SIGTSTP / SIGTERM（可被服务捕获，由服务自己决定如何处理）
+  //   system  → agent 发 SIGSTOP / SIGKILL（内核强制）
+  string level   = 4;
+}
+
 message CreateTaskReq {
   string name           = 1;
   string cmd            = 2;
@@ -187,6 +200,28 @@ service TaskService {
   rpc DeleteDraft(GetByIDReq) returns (OK) {
     option (google.api.http) = {
       post: "/api/v1/tasks/{id}/delete_draft"
+      body: "*"
+    };
+  }
+  // 挂起：通知 Agent 对运行中进程 SIGSTOP（任务置 suspended）
+  rpc Suspend(TaskControlReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/suspend"
+      body: "*"
+    };
+  }
+  // 恢复：通知 Agent 对已挂起进程 SIGCONT（任务回到 scheduled/running）
+  rpc Resume(TaskControlReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/resume"
+      body: "*"
+    };
+  }
+  // 终止进程：默认服务业务级 SIGTERM（可被捕获优雅退出），level=system 时 SIGKILL。
+  // 只投递信号，状态由任务上报链路收敛（与 Cancel 的业务取消语义区分）。
+  rpc Kill(TaskControlReq) returns (OK) {
+    option (google.api.http) = {
+      post: "/api/v1/tasks/kill"
       body: "*"
     };
   }

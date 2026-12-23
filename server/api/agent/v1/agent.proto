@@ -172,6 +172,29 @@ message HeartbeatResp {
   reserved "tasks", "agent_config";
 }
 
+// TaskControl 任务运行控制指令（挂起 / 恢复 / 终止）。
+//
+// 与 TaskDispatch（"新建并启动"）区分：本消息只作用于**已在运行的实例**，
+// agent 按 action 对 executor.Manager 中记录的进程发信号：
+//   - suspend → SIGSTOP（进程冻结，状态保留）
+//   - resume  → SIGCONT（继续执行）
+//   - kill    → SIGKILL（兜底，正常取消仍走 secr 的 Cancel 通道）
+message TaskControl {
+  string task_id = 1;  // secr 侧字符串任务 ID
+  int64  run_id  = 2;  // 0 表示该任务的全部活跃实例
+  // suspend | resume | kill
+  string action  = 3;
+  // 业务原因（审计/排障），如 PORTAL_RUN_WINDOW_OUTSIDE
+  string reason  = 4;
+  // 控制级别：service（默认，服务业务级）| system（系统进程级）。
+  //
+  // agent 按级别翻译成具体信号：
+  //   service → suspend=SIGTSTP / resume=SIGCONT / kill=SIGTERM（可被服务捕获，
+  //             信号只是"建议"，服务可落检查点后自行暂停或直接忽略）
+  //   system  → suspend=SIGSTOP / resume=SIGCONT / kill=SIGKILL（不可捕获，内核强制）
+  string level   = 5;
+}
+
 // 客户端订阅请求
 message SubscribeReq {
   string node_id = 1; // 客户端ID
@@ -179,9 +202,10 @@ message SubscribeReq {
 
 // 服务端下发的消息
 message PushMessage {
-  string             type = 1; // 消息下发内容 config / task
+  string             type = 1; // 消息下发内容 config / task / task_control
   TaskDispatch       task = 2; // 任务调度内容
   AgentRuntimeConfig agent_config = 3; // 服务端下发的配置
+  TaskControl        task_control = 4; // 任务运行控制（挂起/恢复）
 }
 
 // ============================================================================

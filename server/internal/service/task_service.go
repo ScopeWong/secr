@@ -267,6 +267,21 @@ func (s *ConsoleTaskService) Cancel(ctx context.Context, id int64, operator stri
 	return s.uc.Cancel(ctx, id, operator)
 }
 
+// Suspend 挂起任务：下发 SIGSTOP 指令并把状态置 suspended。
+func (s *ConsoleTaskService) Suspend(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	return s.uc.Suspend(ctx, taskID, runID, operator, reason, level)
+}
+
+// Resume 恢复任务：下发 SIGCONT 指令并把状态置 running。
+func (s *ConsoleTaskService) Resume(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	return s.uc.Resume(ctx, taskID, runID, operator, reason, level)
+}
+
+// Kill 终止任务进程（signal 级别由 level 决定，不改任务状态）。
+func (s *ConsoleTaskService) Kill(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	return s.uc.Kill(ctx, taskID, runID, operator, reason, level)
+}
+
 func (s *ConsoleTaskService) Rerun(ctx context.Context, id int64, operator string) (*data.Task, error) {
 	return s.uc.Rerun(ctx, id, operator)
 }

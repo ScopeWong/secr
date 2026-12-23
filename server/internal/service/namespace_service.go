@@ -29,16 +29,17 @@ func (s *NamespaceService) Create(ctx context.Context, req *CreateNamespaceReq) 
 	})
 }
 
-// UpdateNamespaceReq 更新参数
+// UpdateNamespaceReq 更新参数（Name 非空时改名）
 type UpdateNamespaceReq struct {
 	ID          int64  `json:"-"`
 	Description string `json:"description"`
+	Name        string `json:"name"`
 	Operator    string `json:"-"`
 }
 
 func (s *NamespaceService) Update(ctx context.Context, req *UpdateNamespaceReq) error {
 	return s.uc.Update(ctx, &biz.UpdateNamespaceReq{
-		ID: req.ID, Description: req.Description, Operator: req.Operator,
+		ID: req.ID, Description: req.Description, Name: req.Name, Operator: req.Operator,
 	})
 }
 

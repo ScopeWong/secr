@@ -57,10 +57,12 @@ message CreateNamespaceReq {
   string description = 2;
 }
 
-// UpdateNamespaceReq 仅允许修改描述，name 在创建时唯一固化。
+// UpdateNamespaceReq 更新命名空间：描述可改；name 可改名（需保证全局唯一）。
+// name 为空字符串时表示不改名，仅更新描述（向后兼容旧调用）。
 message UpdateNamespaceReq {
   int64  id          = 1; // path
   string description = 2;
+  string name        = 3; // 新名称；为空则不改名。改名需校验与其它命名空间不重名
 }
 
 // BindNodesReq 绑定/重绑命名空间的节点集合。
@@ -76,6 +78,7 @@ service NamespaceService {
       get: "/api/v1/namespaces"
     };
   }
+
   rpc Get(GetByIDReq) returns (NamespaceDetail) {
     option (google.api.http) = {
       get: "/api/v1/namespaces/{id}"

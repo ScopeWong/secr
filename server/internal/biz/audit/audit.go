@@ -72,14 +72,19 @@ func (r *Recorder) SetSwitchProvider(p SwitchProvider) {
 
 // 常量动作
 const (
-	ActionRegister           = "register"
-	ActionEnable             = "enable"
-	ActionDisable            = "disable"
-	ActionDelete             = "delete"
-	ActionWSToggle           = "ws_toggle" // 节点 WebSocket 终端开关
-	ActionTaskCreate         = "task_create"
-	ActionTaskCancel         = "task_cancel"
-	ActionTaskRerun          = "task_rerun"
+	ActionRegister   = "register"
+	ActionEnable     = "enable"
+	ActionDisable    = "disable"
+	ActionDelete     = "delete"
+	ActionWSToggle   = "ws_toggle" // 节点 WebSocket 终端开关
+	ActionTaskCreate = "task_create"
+	ActionTaskCancel = "task_cancel"
+	ActionTaskRerun  = "task_rerun"
+	// ActionTaskSuspend / ActionTaskResume 实例挂起与恢复（Agent SIGSTOP / SIGCONT）。
+	ActionTaskSuspend = "task_suspend"
+	ActionTaskResume  = "task_resume"
+	// ActionTaskKill 终止任务进程（SIGTERM / SIGKILL，按控制级别）。
+	ActionTaskKill           = "task_kill"
 	ActionTaskFinish         = "task_finish"
 	ActionTaskCallback       = "task_callback"
 	ActionConfigUpdate       = "config_update"

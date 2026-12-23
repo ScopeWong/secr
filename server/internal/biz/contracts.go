@@ -151,4 +151,10 @@ type TaskDispatcher interface {
 	IsNodeOnline(nodeID string) bool
 	NotifyNode(ctx context.Context, nodeID string)
 	BroadcastConfig(ctx context.Context)
+	// PushTaskControl 把"挂起 / 恢复"指令下发给持有该节点 Subscribe 流的 agent。
+	// level 决定 agent 侧翻译成哪一组信号（service→SIGTSTP/SIGTERM，system→SIGSTOP/SIGKILL）。
+	//
+	// 返回 error 表示指令**没有送达**（节点离线 / 队列满 / 消息构造失败），
+	// 调用方据此拒绝状态变更，避免"库里已 suspended、进程还在跑"。
+	PushTaskControl(ctx context.Context, nodeID, taskID string, runID int64, action, reason, level string) error
 }

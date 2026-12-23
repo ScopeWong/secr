@@ -16,6 +16,8 @@ const (
 	TaskStatePending   = "pending"
 	TaskStateScheduled = "scheduled"
 	TaskStateRunning   = "running"
+	// TaskStateSuspended 已挂起：agent 对进程发了 SIGSTOP，可恢复。
+	TaskStateSuspended = "suspended"
 	TaskStateSucceeded = "succeeded"
 	TaskStateFailed    = "failed"
 	TaskStateCanceled  = "canceled"

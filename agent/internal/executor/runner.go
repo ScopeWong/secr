@@ -20,13 +20,16 @@ type TaskSpec struct {
 	TaskID     string
 	RunID      int64
 	Cmd        string
-	CPULimit   int32 // %（best-effort：当前未启用 cpulimit，仅作日志）
-	MemLimitMB int32 // MB（best-effort：使用 ulimit -v）
-	TimeoutSec int32 // 0 表示不限
+	CPULimit   int32  // %（best-effort：当前未启用 cpulimit，仅作日志）
+	MemLimitMB int32  // MB（best-effort：使用 ulimit -v）
+	TimeoutSec int32  // 0 表示不限
 	Metadata   string // M6：任务 metadata（JSON 字符串），透传供未来 cmd 渲染或上报
 	// LogDir 任务日志落盘根目录；为空时不落盘（向后兼容）。
 	// 文件命名：<LogDir>/<TaskID>/<RunID>.{stdout,stderr}.log
 	LogDir string
+	// PIDDir 任务子进程 PID 文件落盘目录；为空时不写 PID 文件。
+	// 文件命名：<PIDDir>/<TaskID>.pid，任务进程退出后自动清理。
+	PIDDir string
 	// OnStarted 进程成功启动后回调（参数为 PID）；用于上报"运行中"信息
 	OnStarted func(pid int32)
 }
@@ -127,6 +130,13 @@ func Run(ctx context.Context, spec *TaskSpec) *RunResult {
 		res.ExitCode = -1
 		return res
 	}
+	// 将任务进程 PID 写入固定目录，结束（正常/失败/取消/超时）后清理。
+	// 写文件失败不影响任务执行（best-effort，仅忽略错误）；
+	// 先落盘再触发 OnStarted，保证回调中可读取 PID 文件。
+	pidPath := writeTaskPID(spec.PIDDir, spec.TaskID, cmd.Process.Pid)
+	if pidPath != "" {
+		defer func() { _ = os.Remove(pidPath) }()
+	}
 	// 启动成功，回调 PID（用于 manager 心跳上报）
 	if spec.OnStarted != nil && cmd.Process != nil {
 		spec.OnStarted(int32(cmd.Process.Pid))
@@ -178,6 +188,22 @@ func Run(ctx context.Context, spec *TaskSpec) *RunResult {
 		res.ExitCode = -1
 		return res
 	}
+}
+
+// writeTaskPID 将任务主进程 PID 写入 <pidDir>/<TaskID>.pid，返回文件路径；
+// 目录为空、TaskID 为空或写文件失败时返回空字符串（best-effort，不阻断任务执行）。
+func writeTaskPID(pidDir, taskID string, pid int) string {
+	if pidDir == "" || taskID == "" || pid <= 0 {
+		return ""
+	}
+	if err := os.MkdirAll(pidDir, 0o755); err != nil {
+		return ""
+	}
+	path := filepath.Join(pidDir, sanitizeTaskID(taskID)+".pid")
+	if err := os.WriteFile(path, []byte(strconv.Itoa(pid)+"\n"), 0o644); err != nil {
+		return ""
+	}
+	return path
 }
 
 func exitCodeOf(err error) int32 {

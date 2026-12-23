@@ -125,6 +125,7 @@ type (
 	AgentRuntimeConfig = agentpb.AgentRuntimeConfig
 	TaskReportReq      = agentpb.TaskReportReq
 	PushMessage        = agentpb.PushMessage
+	TaskControl        = agentpb.TaskControl
 )
 
 // =========== Methods =============

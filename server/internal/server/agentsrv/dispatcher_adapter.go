@@ -16,6 +16,7 @@ package agentsrv
 
 import (
 	"context"
+	"fmt"
 
 	agentpb "github.com/secr/server/api/gen/agent/v1"
 )
@@ -76,6 +77,24 @@ func (d *DispatcherAdapter) NotifyNode(ctx context.Context, nodeID string) {
 		}
 		_ = d.hub.PushTask(nodeID, td)
 	}
+}
+
+// PushTaskControl 实现 biz.TaskDispatcher：把挂起/恢复指令推给目标节点的 Subscribe 流。
+func (d *DispatcherAdapter) PushTaskControl(ctx context.Context, nodeID, taskID string, runID int64, action, reason, level string) error {
+	if d == nil || d.hub == nil {
+		return fmt.Errorf("agentsrv: 下发通道未装配")
+	}
+	if nodeID == "" {
+		return fmt.Errorf("agentsrv: 节点为空，无法下发控制指令")
+	}
+	if !d.hub.IsOnline(nodeID) {
+		return fmt.Errorf("agentsrv: 节点 %s 不在线（无 Subscribe 流）", nodeID)
+	}
+	ctrl := &agentpb.TaskControl{TaskId: taskID, RunId: runID, Action: action, Reason: reason, Level: level}
+	if ok := d.hub.PushTaskControl(nodeID, ctrl); !ok {
+		return fmt.Errorf("agentsrv: 控制指令下发失败（队列已满或节点刚下线）")
+	}
+	return nil
 }
 
 // BroadcastConfig 实现 biz.TaskDispatcher：拉一次配置快照，群发给所有在线 subscriber。

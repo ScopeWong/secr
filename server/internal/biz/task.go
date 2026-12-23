@@ -24,6 +24,8 @@ var (
 	ErrTaskNamespaceReq    = errors.New("task.namespace_required")
 	ErrTaskMetadataBad     = errors.New("task.metadata_invalid")
 	ErrTaskMetadataTooLong = errors.New("task.metadata_too_long")
+	// ErrTaskDispatchUnsupported 未装配流式下发通道（dispatcher=nil），无法下发控制指令。
+	ErrTaskDispatchUnsupported = errors.New("task.dispatch_unsupported")
 )
 
 // CreateTaskRequest 创建任务参数
@@ -643,6 +645,143 @@ func (uc *TaskUsecase) Cancel(ctx context.Context, id int64, operator string) er
 	t.State = data.TaskStateCanceled
 	t.FinishedAt = &now
 	uc.fireTerminalSideEffects(ctx, t)
+	return nil
+}
+
+// Suspend 挂起任务：把指令下发给运行节点，agent 对进程发 SIGSTOP。
+//
+// 只允许 scheduled/running 两个状态：scheduled 表示已下发但 agent 可能还没 fork 进程，
+// agent 侧按"待启动即标记挂起"处理（进程起来后立即 STOP，或直接推迟启动）。
+//
+// 顺序很重要：**先下发、后改状态**——下发失败（节点离线 / 队列满）直接返回错误，
+// 库里状态保持不变，避免出现"显示已挂起、进程还在跑"。
+func (uc *TaskUsecase) Suspend(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	return uc.control(ctx, taskID, runID, operator, reason, level, true)
+}
+
+// Kill 终止任务进程：下发 kill 指令（service→SIGTERM / system→SIGKILL），不改任务状态。
+//
+// 与 Cancel 的区别：Cancel 是业务取消（置 canceled + ctx 取消）；Kill 只让进程退出，
+// 状态交给 agent 上报收敛——SIGTERM 后服务可能还要几秒优雅退出，过早判终态会失真。
+func (uc *TaskUsecase) Kill(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	if taskID == "" {
+		return ErrTaskNotFound
+	}
+	if reason == "" {
+		reason = "USER_KILL"
+	}
+	t, err := uc.tasks.FindByTaskID(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return ErrTaskNotFound
+	}
+	if t.State != data.TaskStateScheduled && t.State != data.TaskStateRunning && t.State != data.TaskStateSuspended {
+		return ErrTaskInvalidState
+	}
+	if uc.dispatcher == nil {
+		return ErrTaskDispatchUnsupported
+	}
+	if t.ScheduledNodeID == "" {
+		return ErrTaskNoAvailableNode
+	}
+	level = NormalizeControlLevel(level)
+	if err := uc.dispatcher.PushTaskControl(ctx, t.ScheduledNodeID, t.TaskID, runID, "kill", reason, level); err != nil {
+		return err
+	}
+	_ = uc.audit.Record(ctx, operator, audit.ActionTaskKill, audit.TargetTask, t.TaskID,
+		map[string]any{
+			"task_id":      t.TaskID,
+			"node_id":      t.ScheduledNodeID,
+			"run_id":       runID,
+			"reason":       reason,
+			"level":        level,
+			"prev_state":   t.State,
+			"namespace_id": t.NamespaceID,
+			"group_id":     t.GroupID,
+		})
+	return nil
+}
+
+// Resume 恢复任务：下发 resume 指令，agent 对进程发 SIGCONT。
+func (uc *TaskUsecase) Resume(ctx context.Context, taskID string, runID int64, operator, reason, level string) error {
+	return uc.control(ctx, taskID, runID, operator, reason, level, false)
+}
+
+// control 挂起/恢复的公共实现。
+func (uc *TaskUsecase) control(ctx context.Context, taskID string, runID int64, operator, reason, level string, suspend bool) error {
+	if taskID == "" {
+		return ErrTaskNotFound
+	}
+	if reason == "" {
+		if suspend {
+			reason = "USER_SUSPEND"
+		} else {
+			reason = "USER_RESUME"
+		}
+	}
+	t, err := uc.tasks.FindByTaskID(ctx, taskID)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return ErrTaskNotFound
+	}
+
+	var (
+		action    = "suspend"
+		toState   = data.TaskStateSuspended
+		fromState = []string{data.TaskStateScheduled, data.TaskStateRunning}
+		auditAct  = audit.ActionTaskSuspend
+	)
+	if !suspend {
+		action = "resume"
+		toState = data.TaskStateRunning
+		fromState = []string{data.TaskStateSuspended}
+		auditAct = audit.ActionTaskResume
+	}
+	if t.State != fromState[0] && (len(fromState) == 1 || t.State != fromState[1]) {
+		return ErrTaskInvalidState
+	}
+	if uc.dispatcher == nil {
+		return ErrTaskDispatchUnsupported
+	}
+	if t.ScheduledNodeID == "" {
+		return ErrTaskNoAvailableNode
+	}
+	level = NormalizeControlLevel(level)
+	if err := uc.dispatcher.PushTaskControl(ctx, t.ScheduledNodeID, t.TaskID, runID, action, reason, level); err != nil {
+		return err
+	}
+
+	now := uc.now()
+	fields := map[string]any{"updated_at": now}
+	if suspend {
+		// 挂起不是终态：不写 finished_at，保留 started_at 供恢复后继续计时。
+		fields["state"] = data.TaskStateSuspended
+	} else {
+		fields["state"] = data.TaskStateRunning
+	}
+	ok, err := uc.tasks.UpdateState(ctx, t.ID, toState, fromState, fields)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrTaskInvalidState
+	}
+	t.State = toState
+	_ = uc.audit.Record(ctx, operator, auditAct, audit.TargetTask, t.TaskID,
+		map[string]any{
+			"task_id":      t.TaskID,
+			"node_id":      t.ScheduledNodeID,
+			"run_id":       runID,
+			"reason":       reason,
+			"level":        level,
+			"prev_state":   fromState[0],
+			"namespace_id": t.NamespaceID,
+			"group_id":     t.GroupID,
+		})
 	return nil
 }
 

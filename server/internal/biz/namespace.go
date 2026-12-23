@@ -12,10 +12,10 @@ import (
 
 // 业务错误
 var (
-	ErrNamespaceNotFound       = errors.New("namespace.not_found")
-	ErrNamespaceDuplicate      = errors.New("namespace.duplicate")
-	ErrNamespaceNameInvalid    = errors.New("namespace.name_invalid")
-	ErrNamespaceHasJobs        = errors.New("namespace.has_jobs")
+	ErrNamespaceNotFound           = errors.New("namespace.not_found")
+	ErrNamespaceDuplicate          = errors.New("namespace.duplicate")
+	ErrNamespaceNameInvalid        = errors.New("namespace.name_invalid")
+	ErrNamespaceHasJobs            = errors.New("namespace.has_jobs")
 	ErrNamespaceBindNodeNotEnabled = errors.New("namespace.bind_node_not_enabled")
 )
 
@@ -80,10 +80,15 @@ func (uc *NamespaceUsecase) Create(ctx context.Context, req *CreateNamespaceReq)
 type UpdateNamespaceReq struct {
 	ID          int64
 	Description string
+	Name        string // 新名称；为空表示不改名
 	Operator    string
 }
 
-// Update 更新（仅描述）
+// Update 更新命名空间描述，并在 Name 非空时同步改名。
+//
+// 改名约束：
+//   - 名称格式须满足 namespaceNamePattern（^[a-zA-Z0-9_-]{1,64}$）；
+//   - 新名称不得与其它命名空间重名（与自身同名视为未改名，直接放行）。
 func (uc *NamespaceUsecase) Update(ctx context.Context, req *UpdateNamespaceReq) error {
 	ns, err := uc.repo.FindByID(ctx, req.ID)
 	if err != nil {
@@ -92,13 +97,37 @@ func (uc *NamespaceUsecase) Update(ctx context.Context, req *UpdateNamespaceReq)
 	if ns == nil {
 		return ErrNamespaceNotFound
 	}
-	if err := uc.repo.Update(ctx, req.ID, map[string]any{
+
+	fields := map[string]any{
 		"description": strings.TrimSpace(req.Description),
-	}); err != nil {
+	}
+
+	newName := strings.TrimSpace(req.Name)
+	// 仅当传入了新名称且与当前名称不同才触发改名校验
+	if newName != "" && newName != ns.Name {
+		if !namespaceNamePattern.MatchString(newName) {
+			return ErrNamespaceNameInvalid
+		}
+		// 重名校验：新名称若已被其它命名空间占用则拒绝
+		exist, err := uc.repo.FindByName(ctx, newName)
+		if err != nil {
+			return err
+		}
+		if exist != nil && exist.ID != req.ID {
+			return ErrNamespaceDuplicate
+		}
+		fields["name"] = newName
+	}
+
+	if err := uc.repo.Update(ctx, req.ID, fields); err != nil {
 		return err
 	}
-	_ = uc.audit.Record(ctx, req.Operator, ActionNamespaceUpdate, TargetNamespace, ns.Name,
-		map[string]any{"description": req.Description})
+	auditDetail := map[string]any{"description": req.Description}
+	if _, ok := fields["name"]; ok {
+		auditDetail["name"] = newName
+		auditDetail["old_name"] = ns.Name
+	}
+	_ = uc.audit.Record(ctx, req.Operator, ActionNamespaceUpdate, TargetNamespace, ns.Name, auditDetail)
 	return nil
 }
 

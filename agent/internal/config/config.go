@@ -45,7 +45,11 @@ type AgentConf struct {
 	Labels                map[string]string `yaml:"labels"`
 	// LogDir 任务日志落盘根目录；空时取 ./logs
 	// 任务日志文件命名：<LogDir>/<TaskID>/<RunID>.{stdout,stderr}.log
+	// 运行期由 server 心跳下发覆盖；本地 yaml 作为冷启动兜底。
 	LogDir string `yaml:"log_dir"`
+	// TaskPIDDir 任务子进程 PID 文件落盘目录；空时取 ./logs/pids（仅本地 yaml 控制，不随 server 下发热更新）。
+	// PID 文件命名：<TaskPIDDir>/<TaskID>.pid，任务进程退出后自动清理。
+	TaskPIDDir string `yaml:"task_pid_dir"`
 	// EnvCheckCmds 注册时若 server 没下发会被使用；正常运行期由心跳热下发覆盖
 	EnvCheckCmds []string `yaml:"env_check_cmds"`
 }
@@ -99,6 +103,9 @@ func (c *Config) applyDefaults() {
 	}
 	if c.Agent.LogDir == "" {
 		c.Agent.LogDir = "./logs"
+	}
+	if c.Agent.TaskPIDDir == "" {
+		c.Agent.TaskPIDDir = "./logs/pids"
 	}
 	if c.WS.Enabled {
 		if c.WS.Listen == "" {

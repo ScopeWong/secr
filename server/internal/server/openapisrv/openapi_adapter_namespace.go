@@ -107,7 +107,7 @@ func (a *NamespaceServiceAdapter) Create(ctx context.Context, in *openapipb.Crea
 
 func (a *NamespaceServiceAdapter) Update(ctx context.Context, in *openapipb.UpdateNamespaceReq) (*openapipb.OK, error) {
 	if err := a.svc.Update(ctx, &service.UpdateNamespaceReq{
-		ID: in.Id, Description: in.Description, Operator: operatorOf(ctx),
+		ID: in.Id, Description: in.Description, Name: in.Name, Operator: operatorOf(ctx),
 	}); err != nil {
 		return nil, err
 	}
